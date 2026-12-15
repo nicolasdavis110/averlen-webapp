@@ -1,4 +1,4 @@
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=af5c9c8d0d';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=44630002a3';
 
 export class ConnectionError extends Error {
   constructor(code, status = 0) { super(code); this.code = code; this.status = status; }
@@ -17,11 +17,11 @@ export function safeMessage(error) {
     'auth/account-exists-with-different-credential': 'Use the sign-in method originally used for your Averlen account.',
     NETWORK: 'Could not reach Averlen. Check your connection and try again.',
     RATE_LIMITED: 'Too many attempts. Please wait a little and try again.',
-    NOT_REGISTERED: 'No existing Averlen account was found. Use the iPhone app to finish setup, then try signing in again.',
+    NOT_REGISTERED: 'No existing Averlen account was found. Use the iPhone or iPad app to finish setup, then try signing in again.',
     EMAIL_NOT_VERIFIED: 'Verify your email using the link from Averlen, then try again.',
     HOUSEHOLD_CHANGED: 'Your household changed. Reload your account before continuing.',
     SESSION_CHANGED: 'Your sign-in changed. Please try again with the current account.',
-    TRANSFER_OWNERSHIP_FIRST: 'Transfer household ownership to your partner in the iPhone app before deleting your account.',
+    TRANSFER_OWNERSHIP_FIRST: 'Transfer household ownership to your partner in the iPhone or iPad app before deleting your account.',
     ACCOUNT_DELETION_FINALIZING: 'Your previous account deletion is still finishing. Try again shortly.',
     REAUTH_REQUIRED: 'Please confirm your identity again before continuing.',
     WEB_NOT_READY: 'Web sign-in is being prepared. You can explore the sample preview for now.',
