@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-label="Averlen">
+  <rect width="160" height="160" rx="36" fill="#5FAF87"/>
+  <g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M35 132 L80 30 L125 132" stroke-width="16"/>
+    <path d="M36 126 C52 94 92 64 123 68" stroke-width="12"/>
+  </g>
+  <g fill="#FFFFFF">
+    <path d="M58 132 V111 C58 108 60 106 63 106 C65 106 68 108 68 111 V132 Z"/>
+    <path d="M75 132 V101 C75 98 77 96 80 96 C82 96 85 98 85 101 V132 Z"/>
+    <path d="M92 132 V91 C92 88 94 86 97 86 C99 86 102 88 102 91 V132 Z"/>
+  </g>
+</svg>

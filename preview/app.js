@@ -1,7 +1,7 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=3b1d95276f';
-import { generate as moneyAhead, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=3b1d95276f';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=3b1d95276f';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=3b1d95276f';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=af5c9c8d0d';
+import { generate as moneyAhead, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=af5c9c8d0d';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=af5c9c8d0d';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=af5c9c8d0d';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -615,7 +615,7 @@ function resetSample() {
   Object.assign(state, samplePlanning()); state.query = ''; state.category = ''; state.type = '';
 }
 function authStory() {
-  return `<section class="auth-story"><a href="#login" class="brand"><img src="../averlen-logo.png" width="40" height="40" alt=""><span>Averlen</span></a><div class="auth-story-copy"><span class="overline">A LITTLE CLARITY GOES A LONG WAY</span><h2>Your money.<br>In perspective.</h2><p>Understand today. Make room for tomorrow.<br>Your financial picture, all in one place.</p></div><div class="perspective-art" aria-hidden="true"><div class="perspective-orbit orbit-one"></div><div class="perspective-orbit orbit-two"></div><div class="perspective-orbit orbit-three"></div><div class="perspective-center"><span>THE BIGGER PICTURE</span><strong>Room to<br>move forward.</strong><svg viewBox="0 0 300 100"><path class="art-baseline" d="M0 84H300"/><path class="art-line" d="M0 80C30 80 30 58 58 61S95 75 120 49S145 66 175 34S212 50 240 24S270 24 300 5"/><circle cx="300" cy="5" r="5"/></svg><small>Spend with awareness. Plan with perspective.</small></div></div><div class="auth-story-footer"><span>${icon('activity')}Know your spending</span><span>${icon('wealth')}See your progress</span></div></section>`;
+  return `<section class="auth-story"><a href="#login" class="brand"><img src="../averlen-mark.svg" width="40" height="40" alt=""><span>Averlen</span></a><div class="auth-story-copy"><span class="overline">A LITTLE CLARITY GOES A LONG WAY</span><h2>Your money.<br>In perspective.</h2><p>Understand today. Make room for tomorrow.<br>Your financial picture, all in one place.</p></div><div class="perspective-art" aria-hidden="true"><div class="perspective-orbit orbit-one"></div><div class="perspective-orbit orbit-two"></div><div class="perspective-orbit orbit-three"></div><div class="perspective-center"><span>THE BIGGER PICTURE</span><strong>Room to<br>move forward.</strong><svg viewBox="0 0 300 100"><path class="art-baseline" d="M0 84H300"/><path class="art-line" d="M0 80C30 80 30 58 58 61S95 75 120 49S145 66 175 34S212 50 240 24S270 24 300 5"/><circle cx="300" cy="5" r="5"/></svg><small>Spend with awareness. Plan with perspective.</small></div></div><div class="auth-story-footer"><span>${icon('activity')}Know your spending</span><span>${icon('wealth')}See your progress</span></div></section>`;
 }
 function login() {
   if (isLivePage) { liveLogin(); return; }
@@ -787,7 +787,7 @@ export function attachLiveConnection(configuration, factory, message) {
 }
 function liveStatus() {
   if (state.phase === 'loading') {
-    main.innerHTML = '<section class="loading-state" role="status"><img src="../averlen-logo.png" width="56" height="56" alt=""><span class="spinner" aria-hidden="true"></span><h2>Opening your Averlen account…</h2><p class="subtle">Loading your saved records and balances.</p></section>';
+    main.innerHTML = '<section class="loading-state" role="status"><img src="../averlen-mark.svg" width="56" height="56" alt=""><span class="spinner" aria-hidden="true"></span><h2>Opening your Averlen account…</h2><p class="subtle">Loading your saved records and balances.</p></section>';
     return;
   }
   main.innerHTML = `<section class="card account-gate"><h2>We couldn’t open your saved records</h2><p class="note">${esc(liveMessage(state.liveError))}</p><div class="button-row"><button class="button primary" data-action="reload-live">Try again</button><button class="button" data-action="logout">Sign out</button></div></section>`;

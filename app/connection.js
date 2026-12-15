@@ -1,4 +1,4 @@
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=3b1d95276f';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=af5c9c8d0d';
 
 export class ConnectionError extends Error {
   constructor(code, status = 0) { super(code); this.code = code; this.status = status; }
