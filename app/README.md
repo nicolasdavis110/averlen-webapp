@@ -20,11 +20,14 @@ an isolated checkout of that exact commit and contains no runtime secrets.
   no registration, automatic account linking, or subscription purchase.
 - SDK authentication persists across restarts, as the product requires, but
   `idle.js` signs out after 30 minutes without activity, also when a closed tab
-  is reopened later. It stores only the time of the last activity.
-  Financial records, account snapshots, plan state, and form passwords are not
-  written to browser storage. Only the SDK's authentication state and a random
-  device identifier per account are persisted. Do not add service workers or
-  cache authenticated responses.
+  is reopened later. A missing, invalid, future or expired timestamp blocks
+  restoration before any financial request. Reloading and switching tabs do
+  not renew the clock. The browser locks locally before SDK sign-out finishes.
+  This is a browser inactivity control, separate from server token expiry.
+- The browser stores SDK sign-in state, a random device identifier per account,
+  the activity timestamp and theme. Coming up dismissals live in page memory
+  only. The shared UI removes the older dismissal key on load. Do not persist
+  financial records, add service workers or cache authenticated responses.
 - Profile, billing status, and a full initial sync pull are used. No push, bank
   refresh, direct financial database, or Plaid request. The server's sync GET
   records device cursor metadata and authenticated requests may update activity
@@ -72,6 +75,11 @@ an isolated checkout of that exact commit and contains no runtime secrets.
 ## Verification
 
 `node --test app/test/*.test.mjs preview/*.test.mjs`
+
+For the optional browser check, run `node scripts/check-web-privacy.cjs` with
+Playwright available to Node. Set `CHROME_PATH` to use an installed Chrome.
+The test intercepts all page requests and uses local fixtures at desktop and
+phone widths. It does not exercise real Apple or Firebase sign-in.
 
 ## Releasing
 

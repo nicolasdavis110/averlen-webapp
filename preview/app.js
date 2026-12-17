@@ -1,7 +1,7 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=44630002a3';
-import { generate as moneyAhead, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=44630002a3';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=44630002a3';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=44630002a3';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=0f5c1d0d44';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=0f5c1d0d44';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=0f5c1d0d44';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=0f5c1d0d44';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -157,15 +157,20 @@ function comingUpReport() {
   comingUpCache = { key, liveData: live, report };
   return report;
 }
-// Dismissed findings stay in this browser for this account, as they stay on one
-// iPhone ("Dismissals are saved on this device for your account").
-const comingUpScope = () => state.liveData ? `${state.liveData.profile.user.id}|${state.liveData.householdId}` : '';
-function comingUpDismissals() { try { const map = JSON.parse(localStorage.getItem('averlen.comingUpDismissals') || '{}'); return map && typeof map === 'object' && !Array.isArray(map) ? map : {}; } catch { return {}; } }
-function saveComingUpDismissals(map) { try { localStorage.setItem('averlen.comingUpDismissals', JSON.stringify(map)); } catch { /* per-browser convenience only */ } }
+// Older builds persisted transaction IDs and amounts. Remove only that key,
+// including on signed-out and preview visits, and never rewrite it.
+const legacyDismissals = 'averlen.comingUpDismissals';
+function purgeLegacyDismissals() {
+  try { localStorage.removeItem(legacyDismissals); } catch { /* Storage unavailable. Retry on the next visit. */ }
+}
+purgeLegacyDismissals();
+window.addEventListener('storage', event => {
+  if (event.key === legacyDismissals && event.newValue != null) purgeLegacyDismissals();
+});
+const dismissedChanges = new Set();
 function comingUpVisible() {
   const report = comingUpReport();
-  const scope = comingUpScope();
-  const hidden = new Set(scope ? comingUpDismissals()[scope] || [] : []);
+  const hidden = dismissedChanges;
   return { events: report.events, changes: report.changes.filter(change => !hidden.has(change.id)), hasHidden: report.changes.some(change => hidden.has(change.id)) };
 }
 const exactDollars = amount => exactMoney(Math.round(amount * 100));
@@ -209,7 +214,7 @@ function showComingUp(tab = state.comingUpTab || 'upcoming') {
     const days = [...new Set(report.events.map(event => event.date))];
     body = `<div class="coming-up-summary">${comingUpTotals(report.events)}<p class="note">Based on recorded patterns, not confirmed bills or deposits. Dates and amounts may vary. These totals don’t include everyday spending.</p></div>${days.length ? days.map(day => `<div class="coming-up-day"><h3 class="day-header">${new Date(`${dayKey(day)}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</h3>${report.events.filter(event => event.date === day).map(event => `<button class="coming-up-row" data-coming-up-history="${esc(event.id)}"><span class="coming-up-arrow ${event.isIncome ? 'in' : 'out'}">${icon(event.isIncome ? 'arrowIn' : 'arrowOut')}</span><span><span class="merchant">${esc(event.merchant)}</span><small>${event.isIncome ? 'Estimated income' : event.isAnnual ? 'Estimated annual renewal' : 'Estimated bill'}</small></span><strong>${dollars(event.amount)}</strong></button>`).join('')}</div>`).join('') : `<div class="coming-up-empty-card"><strong>No clear patterns coming up</strong><p class="note">Regular bills usually need three recorded payments, and new pay needs two. An empty timeline doesn’t mean nothing is due.</p></div>`}`;
   } else {
-    body = `<p class="subtle">Recent price and pay changes, charges that stopped, possible duplicates, and annual renewals in the next 30 days. Select any finding to see its recorded transactions.</p>${report.changes.length ? report.changes.map(change => `<div class="coming-up-change"><button class="coming-up-change-open" data-coming-up-history="${esc(change.id)}"><span class="coming-up-change-title">${esc(changeTitle(change))}</span><strong>${esc(change.merchant)}</strong><small>${esc(changeDetail(change))}</small></button>${live ? `<button class="text-button muted-button" data-coming-up-dismiss="${esc(change.id)}" aria-label="Dismiss finding for ${esc(change.merchant)}">Dismiss this finding</button>` : ''}</div>`).join('') : `<div class="coming-up-empty-card"><strong>Nothing new to review</strong><p class="note">We’ll surface a finding when there’s a clear recurring pattern to compare.</p></div>`}${report.hasHidden && live ? '<button class="text-button" data-coming-up-restore>Restore dismissed findings</button><p class="note">Dismissals are saved in this browser for your account.</p>' : ''}`;
+    body = `<p class="subtle">Recent price and pay changes, charges that stopped, possible duplicates, and annual renewals in the next 30 days. Select any finding to see its recorded transactions.</p>${report.changes.length ? report.changes.map(change => `<div class="coming-up-change"><button class="coming-up-change-open" data-coming-up-history="${esc(change.id)}"><span class="coming-up-change-title">${esc(changeTitle(change))}</span><strong>${esc(change.merchant)}</strong><small>${esc(changeDetail(change))}</small></button>${live ? `<button class="text-button muted-button" data-coming-up-dismiss="${esc(change.id)}" aria-label="Dismiss finding for ${esc(change.merchant)}">Dismiss this finding</button>` : ''}</div>`).join('') : `<div class="coming-up-empty-card"><strong>Nothing new to review</strong><p class="note">We’ll surface a finding when there’s a clear recurring pattern to compare.</p></div>`}${report.hasHidden && live ? '<button class="text-button" data-coming-up-restore>Restore dismissed findings</button><p class="note">Dismissals last until you reload this page or sign out.</p>' : ''}`;
   }
   openDialog('Coming up', `${tabs}<div class="coming-up-body">${body}</div>`);
 }
@@ -746,6 +751,18 @@ function showMonthlyReport() {
 }
 
 function clearLiveRecords() {
+  comingUpCache = { key: '', report: null };
+  subscriptionsCache = { key: '', items: [] };
+  dismissedChanges.clear(); clearMerchantMatches();
+  trendLineObserver?.disconnect(); trendLineObserver = null;
+  state.comingUpTab = 'upcoming';
+  main.replaceChildren();
+  announce('');
+  document.querySelector('#dialog-title').textContent = '';
+  document.querySelector('.profile strong').textContent = 'Averlen';
+  document.querySelector('.profile small').textContent = 'Your account';
+  document.querySelector('.profile .avatar').textContent = 'A';
+  document.querySelector('#month').replaceChildren();
   rows.length = 0; categories.length = 0; wealthAccounts.length = 0; wealthHistory.length = 0; months.length = 0;
   state.liveData = null; state.session = false; state.query = ''; state.category = ''; state.type = '';
   Object.assign(state, samplePlanning());
@@ -761,6 +778,7 @@ export function attachLiveConnection(configuration, factory, message) {
   clearLiveRecords();
   if (configuration.enabled && factory) {
     liveConnection = factory(event => {
+      const endingSession = state.session || ['loading', 'error'].includes(state.phase);
       clearLiveRecords(); state.phase = event.phase; state.liveError = event.error || null;
       if (event.phase === 'deleted') state.liveDeleted = true;
       if (event.phase === 'deletion-unconfirmed') state.liveDeleted = 'unconfirmed';
@@ -773,14 +791,16 @@ export function attachLiveConnection(configuration, factory, message) {
         document.querySelector('.profile strong').textContent = data.profile.user.display_name || 'Your Averlen account';
         document.querySelector('.profile .avatar').textContent = initialsFor(data.profile.user.display_name);
         document.querySelector('.profile small').textContent = data.profile.household.name || 'Household';
-      } else {
-        document.querySelector('.profile strong').textContent = 'Averlen'; document.querySelector('.profile small').textContent = 'Your account'; document.querySelector('.profile .avatar').textContent = 'A';
       }
       updateMonths();
       document.querySelector('.preview-banner>span').textContent = state.session ? 'Saved records · Read-only web access' : 'Averlen for the web';
-      if (['deleted', 'deletion-unconfirmed'].includes(event.phase) || (event.phase === 'signed-out' && state.liveDeleted)) navigate('login');
-      else if (state.session && ['', '#login'].includes(location.hash)) navigate('home');
-      else route();
+      // Render the login form once. A queued hashchange could otherwise
+      // replace it after the user has already started typing.
+      if (['deleted', 'deletion-unconfirmed'].includes(event.phase) || (event.phase === 'signed-out' && endingSession)) {
+        history.replaceState(null, '', '#login');
+      }
+      if (state.session && ['', '#login'].includes(location.hash)) history.replaceState(null, '', '#home');
+      route(true);
     });
   }
   render();
@@ -825,7 +845,7 @@ function liveAccount() {
   main.innerHTML = `<p class="intro">Manage your Averlen account and saved records.</p><div class="grid"><section class="card">${header('Your account')}<div class="definition"><span>Name</span><strong>${esc(profile.user.display_name || 'Your account')}</strong></div><div class="definition"><span>Email</span><strong class="account-email">${esc(profile.user.email || 'Apple account')}</strong></div><div class="definition"><span>Household</span><strong>${esc(profile.household.name || 'Your household')}</strong></div><div class="definition"><span>Role</span><strong>${profile.household.is_owner ? 'Owner' : 'Member'} · ${profile.members.length} member${profile.members.length === 1 ? '' : 's'}</strong></div><div class="button-row"><button class="button" data-action="export-sample">Export my data</button><button class="button" data-action="logout">Sign out</button></div></section><section class="card">${header('Plan & access')}<p class="subtle">${data.billing.hasAccess ? 'Your household currently has access through its Averlen plan.' : 'An active plan was not confirmed. Your saved records, export, and account deletion remain available.'}</p><p class="note">This first web version is read-only. Manage or restore purchases in the iPhone or iPad app. Deleting your account does not cancel an App Store subscription.</p><div class="button-row"><a class="button" href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noopener">Manage Apple subscription ↗</a></div></section><section class="card danger-zone full">${header('Delete account')}<p class="subtle">${blocked ? 'You own a shared household. Transfer ownership to your partner in the iPhone or iPad app before deleting your account. Their account and data must stay available.' : 'Your account and its Averlen data will be permanently deleted. Your identity must be confirmed first. Bank disconnection is queued by the server as part of deletion.'}</p><div class="button-row"><button class="button danger" data-action="delete-account" ${blocked ? 'disabled' : ''}>${blocked ? 'Transfer ownership first' : 'Delete my account'}</button></div></section></div>`;
 }
 async function liveSignOut() {
-  try { await liveConnection?.signOut(); navigate('login'); }
+  try { await liveConnection?.signOut(); }
   catch (error) { state.phase = 'error'; state.liveError = { code: error.code }; render(); }
 }
 function liveAccountAction(kind) {
@@ -895,14 +915,13 @@ document.addEventListener('click', event => {
   if (comingUpHistory) { showComingUpHistory(comingUpHistory.dataset.comingUpHistory); return; }
   if (event.target.closest('[data-coming-up-back]')) { showComingUp(); return; }
   const comingUpDismiss = event.target.closest('[data-coming-up-dismiss]');
-  if (comingUpDismiss && comingUpScope()) {
-    const map = comingUpDismissals(), scope = comingUpScope();
-    map[scope] = [...(map[scope] || []).filter(id => id !== comingUpDismiss.dataset.comingUpDismiss), comingUpDismiss.dataset.comingUpDismiss].slice(-300);
-    saveComingUpDismissals(map); showComingUp('changes'); if (state.route === 'home') home(); announce('Finding dismissed.'); return;
+  if (comingUpDismiss && state.liveData) {
+    dismissedChanges.add(comingUpDismiss.dataset.comingUpDismiss);
+    showComingUp('changes'); if (state.route === 'home') home(); announce('Finding dismissed.'); return;
   }
-  if (event.target.closest('[data-coming-up-restore]') && comingUpScope()) {
-    const map = comingUpDismissals(); delete map[comingUpScope()];
-    saveComingUpDismissals(map); showComingUp('changes'); if (state.route === 'home') home(); announce('Dismissed findings restored.'); return;
+  if (event.target.closest('[data-coming-up-restore]') && state.liveData) {
+    dismissedChanges.clear();
+    showComingUp('changes'); if (state.route === 'home') home(); announce('Dismissed findings restored.'); return;
   }
   const lens = event.target.closest('[data-lens]');
   if (lens) { state.lens = lens.dataset.lens; wealth(); }
@@ -926,9 +945,9 @@ document.addEventListener('click', event => {
   if (monthButton) { state.month = monthButton.dataset.month === state.month && monthButton.classList.contains('bar-button') ? currentMonth : monthButton.dataset.month; document.querySelector('#month').value = state.month; render(); announce(`Showing ${monthLabel(state.month)}.`); }
   if (event.target.closest('[data-theme-action]')) { state.theme = state.theme === 'light' ? 'dark' : 'light'; setTheme(); if (state.route === 'settings') settings(); }
 });
-function route() {
+function route(sessionChanged = false) {
   const destination = location.hash.slice(1);
-  if (destination === 'main') { main.focus(); return; }
+  if (destination === 'main' && !sessionChanged) { main.focus(); return; }
   if (dialog.open) dialog.close();
   const privateRoutes = ['home', 'activity', 'trends', 'wealth', 'settings'];
   if (!state.session && privateRoutes.includes(destination)) { state.pendingRoute = destination; state.route = 'login'; }
@@ -937,13 +956,16 @@ function route() {
   main.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => route());
 if (isLivePage) {
   clearLiveRecords(); updateMonths();
   document.querySelector('.preview-banner>span').textContent = 'Averlen for the web';
   document.querySelector('#about-preview').textContent = 'About web access';
   document.querySelector('footer').textContent = 'Averlen · Your saved financial picture';
-  window.addEventListener('pagehide', () => { clearLiveRecords(); state.phase = 'loading'; render(); });
+  window.addEventListener('pagehide', () => {
+    if (liveConnection) liveConnection.suspend();
+    else clearLiveRecords();
+  });
   window.addEventListener('pageshow', event => { if (event.persisted) void liveConnection?.refresh(); });
 }
 setTheme();

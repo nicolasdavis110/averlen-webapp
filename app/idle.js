@@ -1,6 +1,5 @@
-// Signs the web app out after a period with no use, including when a closed
-// tab is reopened later. Sign-in still survives a browser restart within that
-// window; only the time of the last activity is stored, never financial data.
+// Only an explicit, successful sign-in can start a new inactivity window.
+// Restoring Firebase auth or reloading a tab must not extend that window.
 export const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 export const ACTIVITY_KEY = 'averlen.web.lastActivity';
 const WRITE_EVERY_MS = 30 * 1000;
@@ -8,37 +7,66 @@ const WRITE_EVERY_MS = 30 * 1000;
 export function createIdleGuard({
   storage, now = () => Date.now(), timeoutMs = IDLE_TIMEOUT_MS, onExpire,
 }) {
-  let lastWrite = 0;
-  let memory = null; // used when storage is blocked (private mode, etc.)
-  const read = () => {
-    try { const value = Number(storage?.getItem(ACTIVITY_KEY)); return Number.isFinite(value) && value > 0 ? value : memory; }
-    catch { return memory; }
-  };
-  const write = value => {
-    memory = value;
-    try { storage?.setItem(ACTIVITY_KEY, String(value)); } catch { /* memory only */ }
-  };
+  let active = false, lastWrite = 0, memory = null, timer;
+  function lastActivity() {
+    if (memory != null) return memory;
+    try {
+      const raw = storage?.getItem(ACTIVITY_KEY);
+      if (/^[1-9]\d*$/.test(raw) && Number.isSafeInteger(Number(raw))) return Number(raw);
+    } catch { /* Without a trustworthy time a stored session cannot resume. */ }
+    return null;
+  }
+  function write(at) {
+    lastWrite = at;
+    if (storage && memory == null) {
+      try { storage.setItem(ACTIVITY_KEY, String(at)); return; }
+      catch { /* A fresh sign-in may still use this tab's timer. */ }
+    }
+    memory = at;
+  }
+  function stop() {
+    clearTimeout(timer);
+    active = false; memory = null; lastWrite = 0;
+  }
+  function end() {
+    stop();
+    try { storage?.removeItem(ACTIVITY_KEY); } catch { /* Remain locked locally. */ }
+  }
+  function remaining() {
+    const at = now(), last = lastActivity();
+    return last == null || last > at ? 0 : timeoutMs - (at - last);
+  }
+  function check() {
+    if (!active || remaining() > 0) return false;
+    end();
+    onExpire();
+    return true;
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (!active || check()) return;
+    timer = setTimeout(schedule, Math.max(1, remaining()));
+    timer.unref?.(); // Node test runner
+  }
   return {
-    // Is the stored session older than the limit? A missing timestamp counts
-    // as fresh: there is nothing to expire yet.
-    expired() {
-      const last = read();
-      return last != null && now() - last > timeoutMs;
+    // Called once when admitting a signed-in user, before the first request.
+    start(fresh = false) {
+      // A same-tab refresh can keep a running memory-only clock. A newly
+      // opened page has no such clock, so it must validate persisted time.
+      if (!fresh && active) return !check();
+      stop();
+      if (fresh) write(now());
+      active = true;
+      schedule();
+      return active;
     },
-    // Activity refreshes the clock only if the session hasn't already run
-    // out: after a laptop sleeps with the tab open, the first click must
-    // sign out, not quietly extend the session. `force` is for the moment
-    // right after sign-in or a load-time check, when expiry was just handled.
-    touch(force = false) {
-      if (!force && this.check()) return;
+    touch() {
+      if (!active || check()) return;
       const at = now();
-      if (!force && at - lastWrite < WRITE_EVERY_MS) return;
-      lastWrite = at; write(at);
+      if (at - lastWrite < WRITE_EVERY_MS) return;
+      write(at);
+      schedule();
     },
-    // Called on a timer and when the tab becomes visible again.
-    check() {
-      if (this.expired()) { write(now()); lastWrite = now(); onExpire(); return true; }
-      return false;
-    },
+    check, stop, end,
   };
 }

@@ -1,4 +1,5 @@
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=44630002a3';
+import { createIdleGuard } from './idle.js?v=0f5c1d0d44';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=0f5c1d0d44';
 
 export class ConnectionError extends Error {
   constructor(code, status = 0) { super(code); this.code = code; this.status = status; }
@@ -16,6 +17,7 @@ export function safeMessage(error) {
     'auth/operation-not-allowed': 'This sign-in method is not ready on the website yet.',
     'auth/account-exists-with-different-credential': 'Use the sign-in method originally used for your Averlen account.',
     NETWORK: 'Could not reach Averlen. Check your connection and try again.',
+    REQUEST_BUSY: 'Please wait for the current request to finish, then try again.',
     RATE_LIMITED: 'Too many attempts. Please wait a little and try again.',
     NOT_REGISTERED: 'No existing Averlen account was found. Use the iPhone or iPad app to finish setup, then try signing in again.',
     EMAIL_NOT_VERIFIED: 'Verify your email using the link from Averlen, then try again.',
@@ -31,19 +33,48 @@ export function safeMessage(error) {
 
 // auth is an injected Firebase adapter. This separation keeps credentials,
 // account races, and destructive request ordering independently testable.
-export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, onState, timeoutMs = 20000 }) {
+export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, onState, activity, timeoutMs = 20000 }) {
   if (!/^https:\/\/[^/]+\/?$/.test(baseUrl)) throw new ConnectionError('INVALID_BACKEND');
   let generation = 0, controller = new AbortController(), current = null, snapshot = null, busy = false;
+  let locked = false, signingIn = false, suspended = false, signingOut = null;
+  const idle = activity && createIdleGuard({ ...activity, onExpire() {
+    // Clear the view and abort requests synchronously, even if Firebase fails.
+    void signOut().catch(() => {});
+  } });
   function clear(phase = 'signed-out') {
     generation++; controller.abort(); controller = new AbortController(); current = null; snapshot = null;
     onState({ phase });
   }
+  function signOut(phase = 'signed-out') {
+    if (signingOut) return signingOut;
+    locked = true;
+    idle?.end();
+    clear(phase);
+    signingOut = auth.signOut().finally(() => { signingOut = null; });
+    return signingOut;
+  }
+  async function signIn(action) {
+    if (signingIn || signingOut) throw new ConnectionError('REQUEST_BUSY');
+    signingIn = true;
+    try {
+      // Firebase can notify observers before the sign-in promise resolves.
+      // Wait for success before granting a fresh clock, including Apple popups.
+      const result = await action();
+      const user = auth.currentUser();
+      if (!user || (result?.user && result.user.uid !== user.uid)) throw new ConnectionError('SESSION_CHANGED');
+      locked = false;
+      idle?.start(true);
+      if (!suspended) void load(user, true);
+    } finally { signingIn = false; }
+  }
   function capture() {
+    idle?.check();
     const user = auth.currentUser();
     if (!user || !current || user.uid !== current.uid) throw new ConnectionError('SESSION_CHANGED');
     return { user, generation, signal: controller.signal };
   }
   function assertCurrent(context) {
+    idle?.check();
     if (context.signal.aborted || context.generation !== generation || auth.currentUser()?.uid !== context.user.uid || current?.uid !== context.user.uid) throw new ConnectionError('SESSION_CHANGED');
   }
   async function request(path, { method = 'GET', context = capture(), fresh = false, body: payload } = {}) {
@@ -73,12 +104,19 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       throw new ConnectionError('NETWORK');
     } finally { clearTimeout(timer); context.signal.removeEventListener('abort', abort); }
   }
-  async function load(user) {
-    if (user?.uid !== auth.currentUser()?.uid) return;
-    clear(user ? 'loading' : 'signed-out');
-    if (!user) return;
+  async function load(user, fresh = false) {
+    if (suspended || user?.uid !== auth.currentUser()?.uid) return;
+    if (!user) {
+      idle?.stop();
+      locked = false;
+      clear();
+      return;
+    }
+    if (locked || signingOut) { clear(); return; }
+    if (!fresh && idle && !idle.start()) return;
+    clear('loading');
     current = user;
-    const context = capture();
+    const context = { user, generation, signal: controller.signal };
     try {
       const profile = await request('/api/auth/me', { context });
       let billing, payload, recordError = null;
@@ -115,13 +153,19 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
           normalized.bankAccounts = []; normalized.banksUnavailable = { code: error.code || 'REQUEST_FAILED' };
         }
       }
+      assertCurrent(context);
       snapshot = normalized; onState({ phase: 'ready', data: normalized });
     } catch (error) {
       if (context.generation !== generation || context.signal.aborted) return;
       snapshot = null; onState({ phase: 'error', error: { code: error.code || 'REQUEST_FAILED', status: error.status || 0 } });
     }
   }
-  const unsubscribe = auth.subscribe(user => { void load(user); });
+  const unsubscribe = auth.subscribe(user => {
+    if (signingIn || suspended) return;
+    // Our own sign-out already cleared the UI. Don't replace a new login form.
+    if (!user && locked) { locked = false; return; }
+    if (!user || user !== current) void load(user);
+  });
   async function reauthenticate(password = '') {
     const context = capture();
     await auth.reauthenticate(context.user, password); assertCurrent(context);
@@ -130,8 +174,11 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
     return context;
   }
   return {
-    async signIn(email, password) { await auth.signIn(email, password); },
-    async signInApple() { await auth.signInApple(); },
+    signIn: (email, password) => signIn(() => auth.signIn(email, password)),
+    signInApple: () => signIn(() => auth.signInApple()),
+    activity() { idle?.touch(); },
+    checkIdle() { idle?.check(); },
+    suspend() { suspended = true; clear('loading'); },
     // Server-sent Averlen email, same as the iPhone app. Firebase's own reset
     // template is locked and still says "Candor" (Nov 10 2026). The server
     // answers 202 for every address so it never reveals who has an account.
@@ -146,8 +193,11 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       } catch { throw new ConnectionError('NETWORK'); }
       if (!response.ok) throw new ConnectionError(response.status === 429 ? 'RATE_LIMITED' : 'REQUEST_FAILED', response.status);
     },
-    async refresh() { return load(auth.currentUser()); },
-    async signOut() { clear(); await auth.signOut(); },
+    async refresh() {
+      suspended = false;
+      if (!signingIn) return load(auth.currentUser());
+    },
+    signOut: () => signOut(),
     provider() { return auth.provider(auth.currentUser()); },
     async exportData(password = '') {
       const context = await reauthenticate(password);
@@ -170,19 +220,18 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         try { result = await request('/api/auth/account', { method: 'DELETE', context, fresh: true }); }
         catch (error) {
           if (error.code === 'NETWORK' || error.status >= 500) {
-            assertCurrent(context); clear('deletion-unconfirmed');
-            try { await auth.signOut(); } catch { /* no automatic deletion retry */ }
+            assertCurrent(context);
+            try { await signOut('deletion-unconfirmed'); } catch { /* no automatic deletion retry */ }
           }
           throw error;
         }
         assertCurrent(context);
-        clear('deleted');
         // Server deletion is already committed. A local sign-out failure must
         // not report that deletion failed or invite a second deletion attempt.
-        try { await auth.signOut(); } catch { /* cleared locally; server owns cleanup */ }
+        try { await signOut('deleted'); } catch { /* cleared locally; server owns cleanup */ }
         return result;
       } finally { busy = false; }
     },
-    dispose() { unsubscribe(); clear(); },
+    dispose() { unsubscribe(); idle?.stop(); clear(); },
   };
 }

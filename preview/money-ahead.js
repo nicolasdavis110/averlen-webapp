@@ -3,7 +3,7 @@
 // step: the same history must give the same estimates on the web as on the
 // phone. Dates are whole days (days since 1970-01-01 on the calendar), which
 // is how the iPhone compares them (startOfDay on both sides).
-import { listedPatterns, guaranteedPatterns, everydayWordBrands, brandEndings } from './subscription-patterns.js?v=44630002a3';
+import { listedPatterns, guaranteedPatterns, everydayWordBrands, brandEndings } from './subscription-patterns.js?v=0f5c1d0d44';
 
 // MARK: merchant names (RecurringDetector.swift)
 
@@ -59,6 +59,7 @@ function compile(patterns, guaranteed) {
 }
 let compiled = null;
 const matchMemo = new Map();
+export function clearMerchantMatches() { matchMemo.clear(); }
 /** 'guaranteed', 'listed' or 'none', as RecurringDetector.subscriptionMatch. */
 export function subscriptionMatch(merchantName) {
   const merchant = matchableMerchant(merchantName);

@@ -1,8 +1,8 @@
-import { configuration } from './config.js?v=44630002a3';
-import { createFirebaseAdapter } from './firebase.js?v=44630002a3';
-import { createConnection, safeMessage } from './connection.js?v=44630002a3';
-import { attachLiveConnection } from '../preview/app.js?v=44630002a3';
-import { createIdleGuard } from './idle.js?v=44630002a3';
+import { configuration } from './config.js?v=0f5c1d0d44';
+import { createFirebaseAdapter } from './firebase.js?v=0f5c1d0d44';
+import { createConnection, safeMessage } from './connection.js?v=0f5c1d0d44';
+import { attachLiveConnection } from '../preview/app.js?v=0f5c1d0d44';
+import { ACTIVITY_KEY } from './idle.js?v=0f5c1d0d44';
 
 async function deviceId(uid) {
   const key = `averlen.web.device.${uid}`;
@@ -20,18 +20,24 @@ if (!configuration.enabled || window.top !== window.self || !configuration.allow
   try {
     const auth = await createFirebaseAdapter(configuration.firebase);
     let storage = null; try { storage = localStorage; } catch { /* blocked */ }
-    const idle = createIdleGuard({ storage, onExpire: () => { void auth.signOut().catch(() => {}); } });
-    // A tab reopened after the limit starts signed out, before any data loads.
-    if (idle.expired()) await auth.signOut().catch(() => {});
-    idle.touch(true);
+    let connection;
+    attachLiveConnection(configuration, onState => {
+      connection = createConnection({
+        auth, baseUrl: configuration.backendUrl, deviceId, onState, activity: { storage },
+      });
+      return connection;
+    }, safeMessage);
     for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
-      addEventListener(type, () => idle.touch(), { passive: true, capture: true });
+      addEventListener(type, () => connection.activity(), { passive: true, capture: true });
     }
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && !idle.check()) idle.touch(); });
-    setInterval(() => idle.check(), 60 * 1000);
-    attachLiveConnection(configuration, onState => createConnection({
-      auth, baseUrl: configuration.backendUrl, deviceId, onState,
-    }), safeMessage);
+    // Merely returning to a tab isn't activity. Check before redrawing it.
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) connection.checkIdle();
+    }, true);
+    addEventListener('focus', () => connection.checkIdle());
+    addEventListener('storage', event => {
+      if (event.key === ACTIVITY_KEY || event.key == null) connection.checkIdle();
+    });
   } catch {
     attachLiveConnection({ ...configuration, enabled: false }, null, safeMessage);
   }
