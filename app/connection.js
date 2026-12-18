@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=0ec37f475f';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=0ec37f475f';
+import { createIdleGuard } from './idle.js?v=dd37dbb8ea';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=dd37dbb8ea';
 
 export class ConnectionError extends Error {
   constructor(code, status = 0) { super(code); this.code = code; this.status = status; }

@@ -1,7 +1,7 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=0ec37f475f';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=0ec37f475f';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=0ec37f475f';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=0ec37f475f';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=dd37dbb8ea';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=dd37dbb8ea';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=dd37dbb8ea';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=dd37dbb8ea';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -100,7 +100,7 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // The sample opens straight into the sample account; only the live page starts signed out.
 // Question bar. Held in page memory only: never written to storage, and wiped
 // with the rest of the records on sign-out or reload.
-const freshAsk = () => ({ draft: '', question: '', answer: '', error: '', notice: '', busy: false, capped: false, off: false });
+const freshAsk = () => ({ draft: '', question: '', answer: '', error: '', notice: '', busy: false, capped: false, cappedMonth: '', off: false });
 const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
@@ -268,47 +268,73 @@ function showSubscriptions() {
 
 const ASK_EXAMPLES = ['How much did we spend on groceries last month?', 'What are our biggest subscriptions?', 'How much income came in this year?'];
 const askAvailable = () => Boolean(isLivePage && liveConfiguration?.questionsEnabled && state.liveData?.billing?.hasAccess && liveConnection?.ask);
-function askCard() {
-  if (!askAvailable()) return '';
-  const a = state.ask, locked = a.busy || a.capped || a.off;
+// The monthly allowance is counted by UTC month, so it comes back at 00:00 UTC
+// on the 1st, which is the evening of the last day of the month in the US.
+const utcMonth = (at = new Date()) => at.toISOString().slice(0, 7);
+function nextAllowanceText() {
+  const now = new Date(), reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  return reset.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+// A tab left open past the reset shouldn't stay locked.
+function refreshAskLimit() {
+  const a = state.ask;
+  if (a.capped && a.cappedMonth && a.cappedMonth !== utcMonth()) Object.assign(a, { capped: false, cappedMonth: '', notice: '', error: '' });
+}
+const askLocked = a => a.busy || a.capped || a.off;
+const askExamplesHtml = a => !a.busy && !a.answer && !a.error && !askLocked(a)
+  ? ASK_EXAMPLES.map(text => `<button type="button" class="ask-example" data-ask-example="${esc(text)}">${esc(text)}</button>`).join('') : '';
+function askStatusHtml(a) {
   const result = a.busy
     ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-working"><span class="spinner" aria-hidden="true"></span>Looking through your saved records…</p></div>`
     : a.answer ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-answer">${esc(a.answer)}</p></div>` : '';
-  const examples = !a.busy && !a.answer && !a.error && !locked
-    ? `<div class="ask-examples" aria-label="Example questions">${ASK_EXAMPLES.map(text => `<button type="button" class="ask-example" data-ask-example="${esc(text)}">${esc(text)}</button>`).join('')}</div>` : '';
+  return `${result}${a.error ? `<p class="ask-error">${esc(a.error)}</p>` : ''}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}`;
+}
+function askCard() {
+  if (!askAvailable()) return '';
+  refreshAskLimit();
+  const a = state.ask;
   return `<section class="card ask-card" id="ask-card" aria-labelledby="ask-label">
     <form class="ask-form" id="ask-form" novalidate><label id="ask-label" class="overline" for="ask-input">Ask about your money</label>
-    <div class="ask-row"><input id="ask-input" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" spellcheck="true" placeholder="How much did we spend eating out in October?" value="${esc(a.draft)}" ${locked ? 'disabled' : ''}><button class="button primary" type="submit" ${locked ? 'disabled' : ''}>${a.busy ? 'Asking…' : 'Ask'}</button></div></form>
-    ${examples}
-    <div class="ask-status" role="status" aria-live="polite" aria-busy="${a.busy}">${result}${a.error ? `<p class="ask-error">${esc(a.error)}</p>` : ''}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}</div>
-    <p class="ask-note">Answers are written by AI (Anthropic’s Claude) from your saved records and can be wrong. Averlen doesn’t keep your questions. General information, not financial advice.</p>
+    <p class="ask-note" id="ask-note">Answers are written by AI (Anthropic’s Claude) from your saved records and can be wrong. Averlen doesn’t keep your questions. General information, not financial advice.</p>
+    <div class="ask-row"><input id="ask-input" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" spellcheck="false" aria-describedby="ask-note" placeholder="How much did we spend eating out in October?" value="${esc(a.draft)}" ${a.busy ? 'readonly' : ''} ${a.capped || a.off ? 'disabled' : ''}><button class="button primary" type="submit" ${askLocked(a) ? 'disabled' : ''}>${a.busy ? 'Asking…' : 'Ask'}</button></div></form>
+    <div class="ask-examples" id="ask-examples" aria-label="Example questions">${askExamplesHtml(a)}</div>
+    <div class="ask-status" id="ask-status" role="status" aria-live="polite">${askStatusHtml(a)}</div>
   </section>`;
 }
+// Updates the card in place, so the text box keeps focus and the status area
+// stays mounted for screen readers to announce what changed.
 function redrawAsk() {
   const card = document.querySelector('#ask-card');
   if (!card || state.route !== 'home') return;
-  const hadFocus = card.contains(document.activeElement) || document.activeElement === document.body;
-  card.outerHTML = askCard();
-  const input = document.querySelector('#ask-input');
-  if (hadFocus && input && !input.disabled && !dialog.open) input.focus({ preventScroll: true });
+  if (!askAvailable()) { card.remove(); return; }
+  refreshAskLimit();
+  const a = state.ask, input = card.querySelector('#ask-input'), button = card.querySelector('#ask-form button[type="submit"]');
+  input.readOnly = a.busy;
+  input.disabled = a.capped || a.off;
+  if (input.value !== a.draft) input.value = a.draft;
+  button.disabled = askLocked(a);
+  button.textContent = a.busy ? 'Asking…' : 'Ask';
+  card.querySelector('#ask-examples').innerHTML = askExamplesHtml(a);
+  card.querySelector('#ask-status').innerHTML = askStatusHtml(a);
 }
 async function submitQuestion() {
   const a = state.ask, connection = liveConnection, data = state.liveData;
   const question = a.draft.replace(/\s+/g, ' ').trim();
-  if (!question || a.busy || a.capped || a.off || !askAvailable()) return;
+  refreshAskLimit();
+  if (a.busy || a.capped || a.off || !askAvailable()) return;
+  if (!question) { Object.assign(a, { error: 'Type a question first.', notice: '' }); redrawAsk(); return; }
   Object.assign(a, { busy: true, question, answer: '', error: '', notice: '' });
   redrawAsk();
   try {
     const result = await connection.ask(question);
     // Signed out, switched account or reloaded meanwhile: drop the answer.
     if (state.liveData !== data) return;
-    Object.assign(a, { answer: result.answer, draft: '', capped: result.capReached });
-    if (result.capReached) a.notice = 'That was the last question for this month. Questions come back on the 1st.';
-    announce('Answer ready.');
+    Object.assign(a, { answer: result.answer, draft: '', capped: result.capReached, cappedMonth: result.capReached ? utcMonth() : '' });
+    if (result.capReached) a.notice = `That was the last question for this month. Questions come back ${nextAllowanceText()}.`;
   } catch (error) {
     if (state.liveData !== data || error.code === 'SESSION_CHANGED') return;
     a.error = liveMessage(error);
-    if (error.code === 'MONTHLY_QUESTION_LIMIT') a.capped = true;
+    if (error.code === 'MONTHLY_QUESTION_LIMIT') Object.assign(a, { capped: true, cappedMonth: utcMonth(), error: `You've used this month's questions. They come back ${nextAllowanceText()}.` });
     if (['AI_QUESTIONS_OFF', 'SUBSCRIPTION_REQUIRED'].includes(error.code)) a.off = true;
   } finally {
     if (state.liveData === data) { a.busy = false; redrawAsk(); }
