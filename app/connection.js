@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=fbae38188e';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=fbae38188e';
+import { createIdleGuard } from './idle.js?v=af4f783259';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=af4f783259';
 
 // When the question allowance starts again, as the server reports it: an ISO
 // time within the next ~32 days, or '' if missing or implausible.
@@ -40,6 +40,7 @@ export function safeMessage(error) {
     ASK_RATE_LIMITED: 'Too many questions at once. Try again in a moment.',
     QUESTION_FAILED: 'Sorry, that question couldn’t be answered right now. Please try again.',
     AI_CONSENT_REQUIRED: 'Turn on AI questions first.',
+    AI_PARTNER_CONSENT_REQUIRED: 'Your partner also needs to turn on AI questions, because answers can use the bank records you share.',
     AI_NOTICE_CHANGED: 'How AI questions work has changed. Please read it again.',
     SUBSCRIPTION_REQUIRED: 'Questions need an active Averlen plan. Manage your plan in the iPhone or iPad app.',
     HOUSEHOLD_BUSY: 'Averlen is finishing another update. Please try again in a moment.',
@@ -265,15 +266,16 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         return { answer: answer.slice(0, 4000), capReached: result.cap_reached === true, resetsAt: resetTime(result.resets_at) };
       } finally { asking = false; }
     },
-    // Whether this person has turned AI questions on in this household. Asked
-    // before any question is typed, so no question text is sent until they
-    // agree. { agreed, noticeVersion }
+    // Whether this person has turned AI questions on in this household, and
+    // whether everyone in it has (questions work only then). Asked before any
+    // question is typed, so no question text is sent until they agree.
+    // { agreed, householdReady, noticeVersion }
     async askConsent() {
       if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
       const householdId = snapshot.householdId;
       const result = await askRequest('/api/ask/consent', { method: 'GET' });
       if (String(result.household_id || '').toLowerCase() !== String(householdId).toLowerCase()) throw new ConnectionError('HOUSEHOLD_CHANGED');
-      return { agreed: result.agreed === true, noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '' };
+      return { agreed: result.agreed === true, householdReady: result.household_ready === true, noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '' };
     },
     // Turns AI questions on (for the notice version shown) or off.
     async setAskConsent(agreed, noticeVersion = '') {
@@ -281,7 +283,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       const result = await askRequest('/api/ask/consent', { method: 'POST', body: {
         agreed: agreed === true, household_id: snapshot.householdId, ...(agreed === true ? { notice_version: noticeVersion } : {}),
       } });
-      return { agreed: result.agreed === true };
+      return { agreed: result.agreed === true, householdReady: result.household_ready === true };
     },
     provider() { return auth.provider(auth.currentUser()); },
     async exportData(password = '') {

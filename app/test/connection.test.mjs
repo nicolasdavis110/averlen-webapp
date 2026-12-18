@@ -230,11 +230,12 @@ test('question bar keeps one question at a time and maps server answers', async 
 });
 test('the AI choice is read and saved separately, before any question text is sent', async () => {
   const data = fixture(), choices = [];
-  data.askConsent = request => { if (request) choices.push(request); return { status: 200, body: { agreed: request ? request.agreed : false, notice_version: 'ai-questions-v2', household_id: data.profile.household.id } }; };
+  data.askConsent = request => { if (request) choices.push(request); return { status: 200, body: { agreed: request ? request.agreed : false, household_ready: false, notice_version: 'ai-questions-v2', household_id: data.profile.household.id } }; };
   const { server, connection } = await setup(data);
-  assert.deepEqual(await connection.askConsent(), { agreed: false, noticeVersion: 'ai-questions-v2' });
-  assert.deepEqual(await connection.setAskConsent(true, 'ai-questions-v2'), { agreed: true });
-  assert.deepEqual(await connection.setAskConsent(false), { agreed: false });
+  assert.deepEqual(await connection.askConsent(), { agreed: false, householdReady: false, noticeVersion: 'ai-questions-v2' });
+  // On for this person, but the partner hasn't turned it on yet.
+  assert.deepEqual(await connection.setAskConsent(true, 'ai-questions-v2'), { agreed: true, householdReady: false });
+  assert.deepEqual(await connection.setAskConsent(false), { agreed: false, householdReady: false });
   assert.deepEqual(choices, [
     { agreed: true, household_id: data.profile.household.id, notice_version: 'ai-questions-v2' },
     { agreed: false, household_id: data.profile.household.id },
@@ -280,7 +281,7 @@ test('a question in flight is dropped when the person signs out', async () => {
   connection.dispose();
 });
 test('every question bar code has its own message', () => {
-  for (const code of ['AI_QUESTIONS_OFF', 'INVALID_QUESTION', 'MONTHLY_QUESTION_LIMIT', 'QUESTION_IN_PROGRESS', 'ASK_RATE_LIMITED', 'QUESTION_FAILED', 'SUBSCRIPTION_REQUIRED', 'HOUSEHOLD_BUSY', 'AI_CONSENT_REQUIRED', 'AI_NOTICE_CHANGED']) {
+  for (const code of ['AI_QUESTIONS_OFF', 'INVALID_QUESTION', 'MONTHLY_QUESTION_LIMIT', 'QUESTION_IN_PROGRESS', 'ASK_RATE_LIMITED', 'QUESTION_FAILED', 'SUBSCRIPTION_REQUIRED', 'HOUSEHOLD_BUSY', 'AI_CONSENT_REQUIRED', 'AI_PARTNER_CONSENT_REQUIRED', 'AI_NOTICE_CHANGED']) {
     assert.notEqual(safeMessage({ code, status: 400 }), 'Could not finish this request. Please try again.', code);
   }
 });

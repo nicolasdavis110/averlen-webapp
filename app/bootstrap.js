@@ -1,8 +1,8 @@
-import { configuration } from './config.js?v=fbae38188e';
-import { createFirebaseAdapter } from './firebase.js?v=fbae38188e';
-import { createConnection, safeMessage } from './connection.js?v=fbae38188e';
-import { attachLiveConnection } from '../preview/app.js?v=fbae38188e';
-import { ACTIVITY_KEY } from './idle.js?v=fbae38188e';
+import { configuration } from './config.js?v=af4f783259';
+import { createFirebaseAdapter } from './firebase.js?v=af4f783259';
+import { createConnection, safeMessage } from './connection.js?v=af4f783259';
+import { attachLiveConnection } from '../preview/app.js?v=af4f783259';
+import { ACTIVITY_KEY } from './idle.js?v=af4f783259';
 
 async function deviceId(uid) {
   const key = `averlen.web.device.${uid}`;
