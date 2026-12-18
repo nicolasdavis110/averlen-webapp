@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=32f6ccd93a';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=32f6ccd93a';
+import { createIdleGuard } from './idle.js?v=f40088241e';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=f40088241e';
 
 // When the question allowance starts again, as the server reports it: an ISO
 // time within the next ~32 days, or '' if missing or implausible.
@@ -62,12 +62,13 @@ export function cleanQuestion(value) {
 }
 // A hand-off to the larger model can take a while; bank reads keep 20 seconds.
 // The server's reply about AI questions: agreed (on for this person),
-// householdReady (on for everyone, so questions work), available (the
+// householdReady (on for everyone, so questions work), savedOn (their last
+// saved choice was on, even if it no longer counts), available (the
 // question bar is switched on for this household), roster (the household's
 // members) and decision (this person's current choice), both sent back when
 // turning it on, so a stale page can't turn it on over a newer choice.
 const consentResult = result => ({
-  agreed: result.agreed === true, householdReady: result.household_ready === true, available: result.available === true,
+  agreed: result.agreed === true, householdReady: result.household_ready === true, savedOn: result.saved_on === true, available: result.available === true,
   roster: typeof result.roster === 'string' ? result.roster : '', decision: typeof result.decision === 'string' ? result.decision : '',
   noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '',
 });

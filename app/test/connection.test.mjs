@@ -230,9 +230,9 @@ test('question bar keeps one question at a time and maps server answers', async 
 });
 test('the AI choice is read and saved separately, before any question text is sent', async () => {
   const data = fixture(), choices = [];
-  data.askConsent = request => { if (request) choices.push(request); return { status: 200, body: { agreed: request ? request.agreed : false, household_ready: false, available: true, roster: 'initial', decision: request ? 'd2' : 'd1', notice_version: 'ai-questions-v2', household_id: data.profile.household.id } }; };
+  data.askConsent = request => { if (request) choices.push(request); return { status: 200, body: { agreed: request ? request.agreed : false, household_ready: false, available: true, saved_on: request ? request.agreed : false, roster: 'initial', decision: request ? 'd2' : 'd1', notice_version: 'ai-questions-v2', household_id: data.profile.household.id } }; };
   const { server, connection } = await setup(data);
-  const reply = (agreed, decision) => ({ agreed, householdReady: false, available: true, roster: 'initial', decision, noticeVersion: 'ai-questions-v2' });
+  const reply = (agreed, decision) => ({ agreed, householdReady: false, savedOn: agreed, available: true, roster: 'initial', decision, noticeVersion: 'ai-questions-v2' });
   assert.deepEqual(await connection.askConsent(), reply(false, 'd1'));
   // On for this person, but the partner hasn't turned it on yet. Turning on
   // carries the notice version shown, the household members and the choice read.
