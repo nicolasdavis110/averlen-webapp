@@ -210,6 +210,7 @@ test('question bar keeps one question at a time and maps server answers', async 
   const replies = [async () => { await gate; return { status: 200, body: { answer: 'Last one.', cap_reached: true } }; },
     () => ({ status: 429, body: { code: 'MONTHLY_QUESTION_LIMIT' } }),
     () => ({ status: 404, body: {} }),
+    () => ({ status: 404, body: { error: 'User not found. Please register first.' } }),
     () => ({ status: 200, body: { answer: '  ', cap_reached: false } }),
     () => ({ status: 402, body: { code: 'SUBSCRIPTION_REQUIRED' } })];
   data.ask = () => replies.shift()();
@@ -220,6 +221,8 @@ test('question bar keeps one question at a time and maps server answers', async 
   assert.deepEqual(await first, { answer: 'Last one.', capReached: true });
   await assert.rejects(connection.ask('Again?'), { code: 'MONTHLY_QUESTION_LIMIT', status: 429 });
   await assert.rejects(connection.ask('Old server?'), { code: 'AI_QUESTIONS_OFF' });
+  // The server's own 404 means the account or household is gone, not that questions are off.
+  await assert.rejects(connection.ask('Account gone?'), { code: 'NOT_REGISTERED', status: 404 });
   await assert.rejects(connection.ask('Blank?'), { code: 'QUESTION_FAILED' });
   await assert.rejects(connection.ask('Lapsed?'), { code: 'SUBSCRIPTION_REQUIRED' });
   connection.dispose();

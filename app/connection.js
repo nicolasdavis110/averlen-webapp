@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=dd37dbb8ea';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=dd37dbb8ea';
+import { createIdleGuard } from './idle.js?v=3071b59710';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=3071b59710';
 
 export class ConnectionError extends Error {
   constructor(code, status = 0) { super(code); this.code = code; this.status = status; }
@@ -111,7 +111,11 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       assertCurrent(context);
       if (!response.ok) {
         const code = typeof body.code === 'string' ? body.code : response.status === 404 ? 'NOT_REGISTERED' : 'REQUEST_FAILED';
-        throw new ConnectionError(code, response.status);
+        const error = new ConnectionError(code, response.status);
+        // Averlen's own errors come back as JSON with a message; a missing
+        // route or a proxy page doesn't.
+        error.fromAverlen = typeof body.error === 'string' || typeof body.code === 'string';
+        throw error;
       }
       return body;
     } catch (error) {
@@ -228,8 +232,10 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         let result;
         try { result = await request('/api/ask', { method: 'POST', body: { question: text, ...(timeZone ? { time_zone: timeZone } : {}) }, timeout: askTimeoutMs }); }
         catch (error) {
-          // A server without the question bar answers 404; that isn't an account problem.
-          if (error.status === 404) throw new ConnectionError('AI_QUESTIONS_OFF', 404);
+          // A server without the question bar has no such route and answers a
+          // bare 404: that isn't an account problem. Averlen's own 404 (account
+          // or household not found) keeps its meaning.
+          if (error.status === 404 && !error.fromAverlen) throw new ConnectionError('AI_QUESTIONS_OFF', 404);
           throw error;
         }
         const answer = typeof result.answer === 'string' ? result.answer.trim() : '';
