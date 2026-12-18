@@ -12,14 +12,20 @@ if (location.search === '?escape-test') {
 data.payload.changes.transactions.push({ ...data.payload.changes.transactions[0], id: 'test-transfer', merchant_name: 'Example savings transfer', amount: '500.00', is_internal_transfer: true });
 const auth = fakeAuth(), server = fakeServer(data);
 // Question bar stand-in: ?ask=cap, ?ask=off, ?ask=fail or ?ask=slow show those
-// states; ?ask=consent asks for the one-time notice first.
+// states; ?ask=consent starts with AI questions not turned on yet.
 const askMode = new URLSearchParams(location.search).get('ask');
 // ?ask=empty: a household with no transactions still gets the question card.
 if (askMode === 'empty') data.payload.changes.transactions.length = 0;
 let consented = askMode !== 'consent';
-data.ask = async ({ question, consent }) => {
+const household_id = data.profile.household.id;
+data.askConsent = async (request) => {
+  await new Promise(resolve => setTimeout(resolve, 300));
+  if (askMode === 'off') return { status: 503, body: { code: 'AI_QUESTIONS_OFF' } };
+  if (request) consented = request.agreed === true;
+  return { status: 200, body: { agreed: consented, notice_version: 'ai-questions-v2', household_id } };
+};
+data.ask = async ({ question }) => {
   await new Promise(resolve => setTimeout(resolve, askMode === 'slow' ? 4000 : 700));
-  if (consent === true) consented = true;
   if (!consented) return { status: 428, body: { code: 'AI_CONSENT_REQUIRED' } };
   if (askMode === 'off') return { status: 503, body: { code: 'AI_QUESTIONS_OFF' } };
   if (askMode === 'fail') return { status: 502, body: { code: 'QUESTION_FAILED' } };

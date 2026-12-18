@@ -192,7 +192,8 @@ test('question bar posts the cleaned question and time zone and returns the answ
   assert.equal(sent.cache, 'no-store'); assert.equal(sent.credentials, 'omit');
   assert.equal(sent.body.question, 'How much on groceries?');
   assert.equal(sent.body.time_zone, Intl.DateTimeFormat().resolvedOptions().timeZone);
-  assert.deepEqual(Object.keys(sent.body).sort(), ['question', 'time_zone']);
+  assert.deepEqual(Object.keys(sent.body).sort(), ['household_id', 'question', 'time_zone']);
+  assert.equal(sent.body.household_id, fixture().profile.household.id);
   connection.dispose();
 });
 test('question bar refuses empty or over-long questions without a request', async () => {
@@ -227,13 +228,30 @@ test('question bar keeps one question at a time and maps server answers', async 
   await assert.rejects(connection.ask('Lapsed?'), { code: 'SUBSCRIPTION_REQUIRED' });
   connection.dispose();
 });
-test('the one-time consent goes with a question only when given, and a 428 asks for it', async () => {
-  const data = fixture(), bodies = [];
-  data.ask = body => { bodies.push(body); return body.consent === true ? { status: 200, body: { answer: 'Yes.', cap_reached: false } } : { status: 428, body: { code: 'AI_CONSENT_REQUIRED' } }; };
+test('the AI choice is read and saved separately, before any question text is sent', async () => {
+  const data = fixture(), choices = [];
+  data.askConsent = request => { if (request) choices.push(request); return { status: 200, body: { agreed: request ? request.agreed : false, notice_version: 'ai-questions-v2', household_id: data.profile.household.id } }; };
+  const { server, connection } = await setup(data);
+  assert.deepEqual(await connection.askConsent(), { agreed: false, noticeVersion: 'ai-questions-v2' });
+  assert.deepEqual(await connection.setAskConsent(true, 'ai-questions-v2'), { agreed: true });
+  assert.deepEqual(await connection.setAskConsent(false), { agreed: false });
+  assert.deepEqual(choices, [
+    { agreed: true, household_id: data.profile.household.id, notice_version: 'ai-questions-v2' },
+    { agreed: false, household_id: data.profile.household.id },
+  ]);
+  assert.ok(!server.requests.some(row => row.path === '/api/ask'), 'no question was sent');
+  connection.dispose();
+});
+test('a consent reply for another household, a 428 and a changed notice are reported', async () => {
+  const data = fixture();
+  let reply = { status: 200, body: { agreed: true, notice_version: 'ai-questions-v2', household_id: 'someone-else' } };
+  data.askConsent = () => reply;
+  data.ask = () => ({ status: 428, body: { code: 'AI_CONSENT_REQUIRED', notice_version: 'ai-questions-v2' } });
   const { connection } = await setup(data);
+  await assert.rejects(connection.askConsent(), { code: 'HOUSEHOLD_CHANGED' });
   await assert.rejects(connection.ask('First?'), { code: 'AI_CONSENT_REQUIRED', status: 428 });
-  assert.equal((await connection.ask('First?', { consent: true })).answer, 'Yes.');
-  assert.deepEqual(bodies.map(body => body.consent), [undefined, true]);
+  reply = { status: 409, body: { code: 'AI_NOTICE_CHANGED', error: 'Changed.' } };
+  await assert.rejects(connection.setAskConsent(true, 'ai-questions-v1'), { code: 'AI_NOTICE_CHANGED' });
   connection.dispose();
 });
 test('the reset time comes from the server, on answers and on the cap reply, and nonsense is ignored', async () => {
@@ -262,7 +280,7 @@ test('a question in flight is dropped when the person signs out', async () => {
   connection.dispose();
 });
 test('every question bar code has its own message', () => {
-  for (const code of ['AI_QUESTIONS_OFF', 'INVALID_QUESTION', 'MONTHLY_QUESTION_LIMIT', 'QUESTION_IN_PROGRESS', 'ASK_RATE_LIMITED', 'QUESTION_FAILED', 'SUBSCRIPTION_REQUIRED', 'HOUSEHOLD_BUSY']) {
+  for (const code of ['AI_QUESTIONS_OFF', 'INVALID_QUESTION', 'MONTHLY_QUESTION_LIMIT', 'QUESTION_IN_PROGRESS', 'ASK_RATE_LIMITED', 'QUESTION_FAILED', 'SUBSCRIPTION_REQUIRED', 'HOUSEHOLD_BUSY', 'AI_CONSENT_REQUIRED', 'AI_NOTICE_CHANGED']) {
     assert.notEqual(safeMessage({ code, status: 400 }), 'Could not finish this request. Please try again.', code);
   }
 });

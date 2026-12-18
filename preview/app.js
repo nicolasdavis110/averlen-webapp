@@ -1,7 +1,7 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=ac795fcf7d';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=ac795fcf7d';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=ac795fcf7d';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=ac795fcf7d';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=fbae38188e';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=fbae38188e';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=fbae38188e';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=fbae38188e';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -100,7 +100,7 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // The sample opens straight into the sample account; only the live page starts signed out.
 // Question bar. Held in page memory only: never written to storage, and wiped
 // with the rest of the records on sign-out or reload.
-const freshAsk = () => ({ draft: '', question: '', answer: '', error: '', notice: '', busy: false, capped: false, resetsAt: '', off: false, consentNeeded: false });
+const freshAsk = () => ({ draft: '', question: '', answer: '', error: '', notice: '', busy: false, capped: false, resetsAt: '', off: false, consent: 'unknown', noticeVersion: '', focus: '' });
 const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
@@ -268,8 +268,6 @@ function showSubscriptions() {
 
 const ASK_EXAMPLES = ['How much did we spend on groceries last month?', 'What are our biggest subscriptions?', 'How much income came in this year?'];
 const askAvailable = () => Boolean(isLivePage && liveConfiguration?.questionsEnabled && state.liveData?.billing?.hasAccess && liveConnection?.ask);
-// The monthly allowance is counted by UTC month, so it comes back at 00:00 UTC
-// on the 1st, which is the evening of the last day of the month in the US.
 // The server sends the exact reset time; without it, the next UTC month start.
 const nextUtcMonth = (at = new Date()) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)).toISOString();
 const allowanceText = resetsAt => new Date(resetsAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -287,34 +285,44 @@ function refreshAskLimit() {
   const a = state.ask;
   if (a.capped && a.resetsAt && Date.now() >= Date.parse(a.resetsAt)) Object.assign(a, { capped: false, resetsAt: '', notice: '', error: '' });
 }
-const askLocked = a => a.busy || a.capped || a.off;
-const askExamplesHtml = a => !a.busy && !a.answer && !a.error && !a.consentNeeded && !askLocked(a)
+// consent: 'unknown' (not asked yet), 'loading', 'needed' (show the notice),
+// 'off' (turned off or Not now) or 'on'. Nothing typed is sent until 'on'.
+const askOn = a => a.consent === 'on';
+const askLocked = a => a.busy || a.capped || a.off || !askOn(a);
+const askExamplesHtml = a => askOn(a) && !a.busy && !a.answer && !a.error && !askLocked(a)
   ? ASK_EXAMPLES.map(text => `<button type="button" class="ask-example" data-ask-example="${esc(text)}">${esc(text)}</button>`).join('') : '';
-// Shown once per person, before their first question. The server keeps the
-// acceptance, so it isn't shown again on this or another device.
+// Shown before the first question, per person and household. The server keeps
+// the choice; it can be turned off below the question box.
 const ASK_CONSENT = `<div class="ask-consent" role="group" aria-labelledby="ask-consent-title">
-  <p class="ask-consent-title" id="ask-consent-title">Before your first question</p>
-  <p>Your question, and the records needed to answer it (such as transactions, totals, subscriptions and your retirement plan), are sent to Anthropic, whose Claude AI writes the answer. Anthropic doesn’t use them to train its models. Averlen doesn’t keep your questions or the answers.</p>
-  <p>Answers can be wrong. They’re general information, not financial advice. <a href="https://averlen.app/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>
-  <div class="ask-consent-actions"><button type="button" class="button primary" data-ask-consent="yes">Continue</button><button type="button" class="button" data-ask-consent="no">Not now</button></div>
+  <p class="ask-consent-title" id="ask-consent-title" tabindex="-1">Turn on AI questions?</p>
+  <p>Questions are answered by Anthropic’s Claude AI. When you ask, Averlen sends your question and details from records you can see, which can include shared household transactions, merchant names, dates, amounts, subscriptions and retirement estimates.</p>
+  <p>Don’t type names, account numbers or other sensitive details. Anthropic doesn’t train its models on this data and generally deletes it within 30 days, with exceptions for safety and legal reasons. Averlen keeps your choice and how much your household has used, not your questions or the answers.</p>
+  <p>Anyone in your household who turns this on can ask about shared records. You can turn it off here at any time. <a href="https://averlen.app/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>
+  <div class="ask-consent-actions"><button type="button" class="button primary" data-ask-consent="yes">Turn on</button><button type="button" class="button" data-ask-consent="no">Not now</button></div>
 </div>`;
 function askStatusHtml(a) {
-  if (a.consentNeeded) return ASK_CONSENT;
+  if (a.consent === 'needed') return `${ASK_CONSENT}${a.error ? `<p class="ask-error">${esc(a.error)}</p>` : ''}`;
+  if (a.consent === 'loading' || a.consent === 'unknown') return '<p class="ask-working"><span class="spinner" aria-hidden="true"></span>Loading…</p>';
+  if (a.consent === 'off' && a.off) return a.error ? `<p class="ask-error">${esc(a.error)}</p>` : '';
+  if (a.consent === 'off') return `<div class="ask-off"><p>AI questions are off for you.</p><button type="button" class="button" data-ask-consent="show">Turn on AI questions</button></div>${a.error ? `<p class="ask-error">${esc(a.error)}</p>` : ''}`;
   const result = a.busy
     ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-working"><span class="spinner" aria-hidden="true"></span>Looking through your saved records…</p></div>`
     : a.answer ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-answer">${esc(a.answer)}</p></div>` : '';
   return `${result}${a.error ? `<p class="ask-error">${esc(a.error)}</p>` : ''}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}`;
 }
+const askOffHtml = a => askOn(a) && !a.busy ? '<button type="button" class="ask-turn-off" data-ask-consent="off">Turn off AI questions</button>' : '';
 function askCard() {
   if (!askAvailable()) return '';
   refreshAskLimit();
   const a = state.ask;
+  if (a.consent === 'unknown') queueMicrotask(loadAskConsent);
   return `<section class="card ask-card" id="ask-card" aria-labelledby="ask-label">
-    <form class="ask-form" id="ask-form" novalidate><label id="ask-label" class="overline" for="ask-input">Ask about your money</label>
-    <p class="ask-note" id="ask-note">Answers are written by AI (Anthropic’s Claude) from your saved records and can be wrong. Averlen doesn’t keep your questions. General information, not financial advice.</p>
+    <form class="ask-form" id="ask-form" novalidate ${askOn(a) ? '' : 'hidden'}><label id="ask-label" class="overline" for="ask-input">Ask about your money</label>
+    <p class="ask-note" id="ask-note">Claude AI writes these answers from your records. They can be incomplete, wrong or out of date, so check them before relying on them. For information only, not financial advice. Ask one question at a time.</p>
     <div class="ask-row"><input id="ask-input" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" spellcheck="false" aria-describedby="ask-note" placeholder="How much did we spend eating out in October?" value="${esc(a.draft)}" ${a.busy ? 'readonly' : ''} ${a.capped || a.off ? 'disabled' : ''}><button class="button primary" type="submit" ${askLocked(a) ? 'disabled' : ''}>${a.busy ? 'Asking…' : 'Ask'}</button></div></form>
     <div class="ask-examples" id="ask-examples" aria-label="Example questions">${askExamplesHtml(a)}</div>
     <div class="ask-status" id="ask-status" role="status" aria-live="polite">${askStatusHtml(a)}</div>
+    <div class="ask-footer" id="ask-footer">${askOffHtml(a)}</div>
   </section>`;
 }
 // Updates the card in place, so the text box keeps focus and the status area
@@ -324,7 +332,8 @@ function redrawAsk() {
   if (!card || state.route !== 'home') return;
   if (!askAvailable()) { card.remove(); return; }
   refreshAskLimit();
-  const a = state.ask, input = card.querySelector('#ask-input'), button = card.querySelector('#ask-form button[type="submit"]');
+  const a = state.ask, form = card.querySelector('#ask-form'), input = card.querySelector('#ask-input'), button = card.querySelector('#ask-form button[type="submit"]');
+  form.hidden = !askOn(a);
   input.readOnly = a.busy;
   input.disabled = a.capped || a.off;
   if (input.value !== a.draft) input.value = a.draft;
@@ -332,31 +341,72 @@ function redrawAsk() {
   button.textContent = a.busy ? 'Asking…' : 'Ask';
   card.querySelector('#ask-examples').innerHTML = askExamplesHtml(a);
   card.querySelector('#ask-status').innerHTML = askStatusHtml(a);
-  if (a.focusConsent) { a.focusConsent = false; card.querySelector('[data-ask-consent="yes"]')?.focus({ preventScroll: true }); }
+  card.querySelector('#ask-footer').innerHTML = askOffHtml(a);
+  // Focus follows the choice: the notice's heading when it appears, the
+  // question box once it's turned on, the turn-on button once it's off.
+  const focus = a.focus; a.focus = '';
+  if (focus === 'notice') card.querySelector('#ask-consent-title')?.focus();
+  if (focus === 'input') input.focus({ preventScroll: true });
+  if (focus === 'off') card.querySelector('[data-ask-consent="show"]')?.focus({ preventScroll: true });
 }
-async function submitQuestion({ consent = false } = {}) {
+// The person's choice for this household, read once per page load.
+async function loadAskConsent() {
+  const a = state.ask, connection = liveConnection, data = state.liveData;
+  if (a.consent !== 'unknown' || !askAvailable()) return;
+  a.consent = 'loading';
+  try {
+    const result = await connection.askConsent();
+    if (state.liveData !== data) return;
+    Object.assign(a, { consent: result.agreed ? 'on' : 'needed', noticeVersion: result.noticeVersion });
+  } catch (error) {
+    if (state.liveData !== data || error.code === 'SESSION_CHANGED') return;
+    Object.assign(a, { consent: 'off', error: liveMessage(error) });
+    if (['AI_QUESTIONS_OFF', 'SUBSCRIPTION_REQUIRED', 'NOT_REGISTERED'].includes(error.code)) a.off = true;
+  } finally {
+    if (state.liveData === data) redrawAsk();
+  }
+}
+async function chooseAskConsent(agreed) {
+  const a = state.ask, connection = liveConnection, data = state.liveData;
+  if (a.busy || !askAvailable()) return;
+  Object.assign(a, { busy: true, error: '', notice: '' });
+  redrawAsk();
+  try {
+    await connection.setAskConsent(agreed, a.noticeVersion);
+    if (state.liveData !== data) return;
+    Object.assign(a, agreed ? { consent: 'on', focus: 'input' } : { consent: 'off', answer: '', question: '', focus: 'off' });
+  } catch (error) {
+    if (state.liveData !== data || error.code === 'SESSION_CHANGED') return;
+    a.error = liveMessage(error);
+    // A newer notice on the server: read it again before turning on.
+    if (error.code === 'AI_NOTICE_CHANGED') Object.assign(a, { consent: 'unknown' });
+  } finally {
+    if (state.liveData === data) { a.busy = false; redrawAsk(); if (a.consent === 'unknown') void loadAskConsent(); }
+  }
+}
+async function submitQuestion() {
   const a = state.ask, connection = liveConnection, data = state.liveData;
   const question = a.draft.replace(/\s+/g, ' ').trim();
   refreshAskLimit();
-  if (a.busy || a.capped || a.off || !askAvailable()) return;
+  if (askLocked(a) || !askAvailable()) return;
   if (!question) { Object.assign(a, { error: 'Type a question first.', notice: '' }); redrawAsk(); return; }
-  Object.assign(a, { busy: true, question, answer: '', error: '', notice: '', consentNeeded: false });
+  Object.assign(a, { busy: true, question, answer: '', error: '', notice: '' });
   redrawAsk();
   try {
-    const result = await connection.ask(question, { consent });
+    const result = await connection.ask(question);
     // Signed out, switched account or reloaded meanwhile: drop the answer.
     if (state.liveData !== data) return;
     Object.assign(a, { answer: result.answer, draft: '' });
     if (result.capReached) { lockUntil(result.resetsAt); a.notice = `That was the last question for this month. Questions come back ${allowanceText(a.resetsAt)}.`; }
   } catch (error) {
     if (state.liveData !== data || error.code === 'SESSION_CHANGED') return;
-    // First question from this person: show the notice, keep their question.
-    if (error.code === 'AI_CONSENT_REQUIRED') { a.consentNeeded = true; a.focusConsent = true; return; }
+    // Turned off on another device, or a new notice: ask again, keep the question.
+    if (error.code === 'AI_CONSENT_REQUIRED') { Object.assign(a, { consent: 'unknown' }); return; }
     a.error = liveMessage(error);
     if (error.code === 'MONTHLY_QUESTION_LIMIT') { lockUntil(error.resetsAt); a.error = `You've used this month's questions. They come back ${allowanceText(a.resetsAt)}.`; }
     if (['AI_QUESTIONS_OFF', 'SUBSCRIPTION_REQUIRED', 'NOT_REGISTERED'].includes(error.code)) a.off = true;
   } finally {
-    if (state.liveData === data) { a.busy = false; redrawAsk(); }
+    if (state.liveData === data) { a.busy = false; redrawAsk(); if (a.consent === 'unknown') void loadAskConsent(); }
   }
 }
 function home() {
@@ -1015,10 +1065,12 @@ document.addEventListener('click', event => {
   if (askExample) { state.ask.draft = askExample.dataset.askExample; void submitQuestion(); return; }
   const askConsent = event.target.closest('[data-ask-consent]');
   if (askConsent) {
-    state.ask.consentNeeded = false;
-    if (askConsent.dataset.askConsent === 'yes') { void submitQuestion({ consent: true }); return; }
-    redrawAsk();
-    document.querySelector('#ask-input')?.focus({ preventScroll: true });
+    const choice = askConsent.dataset.askConsent;
+    if (choice === 'yes') void chooseAskConsent(true);
+    else if (choice === 'off') void chooseAskConsent(false);
+    // Not now only hides the notice for this visit; nothing is saved or sent.
+    else if (choice === 'no') { Object.assign(state.ask, { consent: 'off', error: '', focus: 'off' }); redrawAsk(); }
+    else if (choice === 'show') { Object.assign(state.ask, { consent: 'needed', error: '', focus: 'notice' }); redrawAsk(); }
     return;
   }
   const comingUpTab = event.target.closest('[data-coming-up-tab]');

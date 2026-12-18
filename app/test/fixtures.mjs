@@ -55,6 +55,12 @@ export function fakeServer(data = fixture()) {
     else if (path === '/get_balances' && options.method === 'POST') { body = data.balances[JSON.parse(options.body).item_id]; if (!body) return new Response('{}', { status: 500 }); }
     else if (path === '/api/auth/export') body = { transactions: data.payload.changes.transactions };
     else if (path === '/api/auth/account' && options.method === 'DELETE') body = { message: 'Account deleted.', provider_cleanup: 'queued' };
+    else if (path === '/api/ask/consent') {
+      const request = options.method === 'POST' ? JSON.parse(options.body) : null;
+      const reply = data.askConsent ? await data.askConsent(request)
+        : { status: 200, body: { agreed: request ? request.agreed : true, notice_version: 'ai-questions-v2', household_id: data.profile.household.id } };
+      return new Response(JSON.stringify(reply.body), { status: reply.status });
+    }
     else if (path === '/api/ask' && options.method === 'POST') {
       const reply = data.ask ? await data.ask(JSON.parse(options.body)) : { status: 200, body: { answer: 'You spent $130.00 on groceries in October.', cap_reached: false } };
       return new Response(JSON.stringify(reply.body), { status: reply.status });

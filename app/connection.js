@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=ac795fcf7d';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=ac795fcf7d';
+import { createIdleGuard } from './idle.js?v=fbae38188e';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=fbae38188e';
 
 // When the question allowance starts again, as the server reports it: an ISO
 // time within the next ~32 days, or '' if missing or implausible.
@@ -39,7 +39,8 @@ export function safeMessage(error) {
     QUESTION_IN_PROGRESS: 'Another question is still being answered. Try again in a moment.',
     ASK_RATE_LIMITED: 'Too many questions at once. Try again in a moment.',
     QUESTION_FAILED: 'Sorry, that question couldn’t be answered right now. Please try again.',
-    AI_CONSENT_REQUIRED: 'Please read and accept how the question bar uses your records first.',
+    AI_CONSENT_REQUIRED: 'Turn on AI questions first.',
+    AI_NOTICE_CHANGED: 'How AI questions work has changed. Please read it again.',
     SUBSCRIPTION_REQUIRED: 'Questions need an active Averlen plan. Manage your plan in the iPhone or iPad app.',
     HOUSEHOLD_BUSY: 'Averlen is finishing another update. Please try again in a moment.',
   };
@@ -99,6 +100,15 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
   function assertCurrent(context) {
     idle?.check();
     if (context.signal.aborted || context.generation !== generation || auth.currentUser()?.uid !== context.user.uid || current?.uid !== context.user.uid) throw new ConnectionError('SESSION_CHANGED');
+  }
+  // The question bar's own requests: a server without it answers a bare 404,
+  // which means switched off, not an account problem.
+  async function askRequest(path, options) {
+    try { return await request(path, options); }
+    catch (error) {
+      if (error.status === 404 && !error.fromAverlen) throw new ConnectionError('AI_QUESTIONS_OFF', 404);
+      throw error;
+    }
   }
   async function request(path, { method = 'GET', context = capture(), fresh = false, body: payload, timeout = timeoutMs } = {}) {
     assertCurrent(context);
@@ -229,10 +239,12 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
     // Ask the question bar. Nothing is stored in the browser: the caller keeps
     // the question and answer in page memory only. The server checks the plan,
     // the household's monthly allowance and what each member may see.
-    // consent: the person just accepted the one-time notice; the server
-    // records it and doesn't ask again.
-    async ask(question, { consent = false } = {}) {
+    // The question goes only with the household this page shows; if the
+    // account has moved since, the server refuses it.
+    async ask(question) {
       if (asking) throw new ConnectionError('QUESTION_IN_PROGRESS');
+      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      const householdId = snapshot.householdId;
       const text = cleanQuestion(question);
       if (!text) throw new ConnectionError('INVALID_QUESTION');
       let timeZone = null;
@@ -240,7 +252,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       asking = true;
       try {
         let result;
-        try { result = await request('/api/ask', { method: 'POST', body: { question: text, ...(timeZone ? { time_zone: timeZone } : {}), ...(consent === true ? { consent: true } : {}) }, timeout: askTimeoutMs }); }
+        try { result = await request('/api/ask', { method: 'POST', body: { question: text, household_id: householdId, ...(timeZone ? { time_zone: timeZone } : {}) }, timeout: askTimeoutMs }); }
         catch (error) {
           // A server without the question bar has no such route and answers a
           // bare 404: that isn't an account problem. Averlen's own 404 (account
@@ -252,6 +264,24 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         if (!answer) throw new ConnectionError('QUESTION_FAILED');
         return { answer: answer.slice(0, 4000), capReached: result.cap_reached === true, resetsAt: resetTime(result.resets_at) };
       } finally { asking = false; }
+    },
+    // Whether this person has turned AI questions on in this household. Asked
+    // before any question is typed, so no question text is sent until they
+    // agree. { agreed, noticeVersion }
+    async askConsent() {
+      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      const householdId = snapshot.householdId;
+      const result = await askRequest('/api/ask/consent', { method: 'GET' });
+      if (String(result.household_id || '').toLowerCase() !== String(householdId).toLowerCase()) throw new ConnectionError('HOUSEHOLD_CHANGED');
+      return { agreed: result.agreed === true, noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '' };
+    },
+    // Turns AI questions on (for the notice version shown) or off.
+    async setAskConsent(agreed, noticeVersion = '') {
+      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      const result = await askRequest('/api/ask/consent', { method: 'POST', body: {
+        agreed: agreed === true, household_id: snapshot.householdId, ...(agreed === true ? { notice_version: noticeVersion } : {}),
+      } });
+      return { agreed: result.agreed === true };
     },
     provider() { return auth.provider(auth.currentUser()); },
     async exportData(password = '') {
