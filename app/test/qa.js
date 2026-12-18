@@ -11,10 +11,14 @@ if (location.search === '?escape-test') {
 }
 data.payload.changes.transactions.push({ ...data.payload.changes.transactions[0], id: 'test-transfer', merchant_name: 'Example savings transfer', amount: '500.00', is_internal_transfer: true });
 const auth = fakeAuth(), server = fakeServer(data);
-// Question bar stand-in: ?ask=cap, ?ask=off, ?ask=fail or ?ask=slow show those states.
+// Question bar stand-in: ?ask=cap, ?ask=off, ?ask=fail or ?ask=slow show those
+// states; ?ask=consent asks for the one-time notice first.
 const askMode = new URLSearchParams(location.search).get('ask');
-data.ask = async ({ question }) => {
+let consented = askMode !== 'consent';
+data.ask = async ({ question, consent }) => {
   await new Promise(resolve => setTimeout(resolve, askMode === 'slow' ? 4000 : 700));
+  if (consent === true) consented = true;
+  if (!consented) return { status: 428, body: { code: 'AI_CONSENT_REQUIRED' } };
   if (askMode === 'off') return { status: 503, body: { code: 'AI_QUESTIONS_OFF' } };
   if (askMode === 'fail') return { status: 502, body: { code: 'QUESTION_FAILED' } };
   return { status: 200, body: { answer: `Synthetic answer to “${question}”: you spent $130.00 on groceries in October, across 3 purchases.`, cap_reached: askMode === 'cap' } };

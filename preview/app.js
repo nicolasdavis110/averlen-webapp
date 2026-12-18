@@ -1,7 +1,7 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=3071b59710';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=3071b59710';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=3071b59710';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=3071b59710';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=f7811369b3';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=f7811369b3';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=f7811369b3';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=f7811369b3';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -100,7 +100,7 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // The sample opens straight into the sample account; only the live page starts signed out.
 // Question bar. Held in page memory only: never written to storage, and wiped
 // with the rest of the records on sign-out or reload.
-const freshAsk = () => ({ draft: '', question: '', answer: '', error: '', notice: '', busy: false, capped: false, cappedMonth: '', off: false });
+const freshAsk = () => ({ draft: '', question: '', answer: '', error: '', notice: '', busy: false, capped: false, cappedMonth: '', off: false, consentNeeded: false });
 const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
@@ -281,9 +281,18 @@ function refreshAskLimit() {
   if (a.capped && a.cappedMonth && a.cappedMonth !== utcMonth()) Object.assign(a, { capped: false, cappedMonth: '', notice: '', error: '' });
 }
 const askLocked = a => a.busy || a.capped || a.off;
-const askExamplesHtml = a => !a.busy && !a.answer && !a.error && !askLocked(a)
+const askExamplesHtml = a => !a.busy && !a.answer && !a.error && !a.consentNeeded && !askLocked(a)
   ? ASK_EXAMPLES.map(text => `<button type="button" class="ask-example" data-ask-example="${esc(text)}">${esc(text)}</button>`).join('') : '';
+// Shown once per person, before their first question. The server keeps the
+// acceptance, so it isn't shown again on this or another device.
+const ASK_CONSENT = `<div class="ask-consent" role="group" aria-labelledby="ask-consent-title">
+  <p class="ask-consent-title" id="ask-consent-title">Before your first question</p>
+  <p>Your question, and the records needed to answer it (such as transactions, totals, subscriptions and your retirement plan), are sent to Anthropic, whose Claude AI writes the answer. Anthropic doesn’t use them to train its models. Averlen doesn’t keep your questions or the answers.</p>
+  <p>Answers can be wrong. They’re general information, not financial advice. <a href="https://averlen.app/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>
+  <div class="ask-consent-actions"><button type="button" class="button primary" data-ask-consent="yes">Continue</button><button type="button" class="button" data-ask-consent="no">Not now</button></div>
+</div>`;
 function askStatusHtml(a) {
+  if (a.consentNeeded) return ASK_CONSENT;
   const result = a.busy
     ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-working"><span class="spinner" aria-hidden="true"></span>Looking through your saved records…</p></div>`
     : a.answer ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-answer">${esc(a.answer)}</p></div>` : '';
@@ -316,23 +325,26 @@ function redrawAsk() {
   button.textContent = a.busy ? 'Asking…' : 'Ask';
   card.querySelector('#ask-examples').innerHTML = askExamplesHtml(a);
   card.querySelector('#ask-status').innerHTML = askStatusHtml(a);
+  if (a.focusConsent) { a.focusConsent = false; card.querySelector('[data-ask-consent="yes"]')?.focus({ preventScroll: true }); }
 }
-async function submitQuestion() {
+async function submitQuestion({ consent = false } = {}) {
   const a = state.ask, connection = liveConnection, data = state.liveData;
   const question = a.draft.replace(/\s+/g, ' ').trim();
   refreshAskLimit();
   if (a.busy || a.capped || a.off || !askAvailable()) return;
   if (!question) { Object.assign(a, { error: 'Type a question first.', notice: '' }); redrawAsk(); return; }
-  Object.assign(a, { busy: true, question, answer: '', error: '', notice: '' });
+  Object.assign(a, { busy: true, question, answer: '', error: '', notice: '', consentNeeded: false });
   redrawAsk();
   try {
-    const result = await connection.ask(question);
+    const result = await connection.ask(question, { consent });
     // Signed out, switched account or reloaded meanwhile: drop the answer.
     if (state.liveData !== data) return;
     Object.assign(a, { answer: result.answer, draft: '', capped: result.capReached, cappedMonth: result.capReached ? utcMonth() : '' });
     if (result.capReached) a.notice = `That was the last question for this month. Questions come back ${nextAllowanceText()}.`;
   } catch (error) {
     if (state.liveData !== data || error.code === 'SESSION_CHANGED') return;
+    // First question from this person: show the notice, keep their question.
+    if (error.code === 'AI_CONSENT_REQUIRED') { a.consentNeeded = true; a.focusConsent = true; return; }
     a.error = liveMessage(error);
     if (error.code === 'MONTHLY_QUESTION_LIMIT') Object.assign(a, { capped: true, cappedMonth: utcMonth(), error: `You've used this month's questions. They come back ${nextAllowanceText()}.` });
     if (['AI_QUESTIONS_OFF', 'SUBSCRIPTION_REQUIRED', 'NOT_REGISTERED'].includes(error.code)) a.off = true;
@@ -989,6 +1001,14 @@ document.addEventListener('click', event => {
   }
   const askExample = event.target.closest('[data-ask-example]');
   if (askExample) { state.ask.draft = askExample.dataset.askExample; void submitQuestion(); return; }
+  const askConsent = event.target.closest('[data-ask-consent]');
+  if (askConsent) {
+    state.ask.consentNeeded = false;
+    if (askConsent.dataset.askConsent === 'yes') { void submitQuestion({ consent: true }); return; }
+    redrawAsk();
+    document.querySelector('#ask-input')?.focus({ preventScroll: true });
+    return;
+  }
   const comingUpTab = event.target.closest('[data-coming-up-tab]');
   if (comingUpTab) { showComingUp(comingUpTab.dataset.comingUpTab); return; }
   const comingUpHistory = event.target.closest('[data-coming-up-history]');

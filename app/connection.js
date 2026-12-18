@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=3071b59710';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=3071b59710';
+import { createIdleGuard } from './idle.js?v=f7811369b3';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=f7811369b3';
 
 export class ConnectionError extends Error {
   constructor(code, status = 0) { super(code); this.code = code; this.status = status; }
@@ -33,6 +33,7 @@ export function safeMessage(error) {
     QUESTION_IN_PROGRESS: 'Another question is still being answered. Try again in a moment.',
     ASK_RATE_LIMITED: 'Too many questions at once. Try again in a moment.',
     QUESTION_FAILED: 'Sorry, that question couldn’t be answered right now. Please try again.',
+    AI_CONSENT_REQUIRED: 'Please read and accept how the question bar uses your records first.',
     SUBSCRIPTION_REQUIRED: 'Questions need an active Averlen plan. Manage your plan in the iPhone or iPad app.',
     HOUSEHOLD_BUSY: 'Averlen is finishing another update. Please try again in a moment.',
   };
@@ -221,7 +222,9 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
     // Ask the question bar. Nothing is stored in the browser: the caller keeps
     // the question and answer in page memory only. The server checks the plan,
     // the household's monthly allowance and what each member may see.
-    async ask(question) {
+    // consent: the person just accepted the one-time notice; the server
+    // records it and doesn't ask again.
+    async ask(question, { consent = false } = {}) {
       if (asking) throw new ConnectionError('QUESTION_IN_PROGRESS');
       const text = cleanQuestion(question);
       if (!text) throw new ConnectionError('INVALID_QUESTION');
@@ -230,7 +233,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       asking = true;
       try {
         let result;
-        try { result = await request('/api/ask', { method: 'POST', body: { question: text, ...(timeZone ? { time_zone: timeZone } : {}) }, timeout: askTimeoutMs }); }
+        try { result = await request('/api/ask', { method: 'POST', body: { question: text, ...(timeZone ? { time_zone: timeZone } : {}), ...(consent === true ? { consent: true } : {}) }, timeout: askTimeoutMs }); }
         catch (error) {
           // A server without the question bar has no such route and answers a
           // bare 404: that isn't an account problem. Averlen's own 404 (account

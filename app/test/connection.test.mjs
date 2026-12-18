@@ -227,6 +227,15 @@ test('question bar keeps one question at a time and maps server answers', async 
   await assert.rejects(connection.ask('Lapsed?'), { code: 'SUBSCRIPTION_REQUIRED' });
   connection.dispose();
 });
+test('the one-time consent goes with a question only when given, and a 428 asks for it', async () => {
+  const data = fixture(), bodies = [];
+  data.ask = body => { bodies.push(body); return body.consent === true ? { status: 200, body: { answer: 'Yes.', cap_reached: false } } : { status: 428, body: { code: 'AI_CONSENT_REQUIRED' } }; };
+  const { connection } = await setup(data);
+  await assert.rejects(connection.ask('First?'), { code: 'AI_CONSENT_REQUIRED', status: 428 });
+  assert.equal((await connection.ask('First?', { consent: true })).answer, 'Yes.');
+  assert.deepEqual(bodies.map(body => body.consent), [undefined, true]);
+  connection.dispose();
+});
 test('a question in flight is dropped when the person signs out', async () => {
   const data = fixture();
   let release; const gate = new Promise(resolve => { release = resolve; });
