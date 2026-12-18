@@ -186,7 +186,7 @@ test('question bar posts the cleaned question and time zone and returns the answ
   const { server, connection } = await setup();
   assert.ok(!server.requests.some(row => row.path === '/api/ask'), 'loading never asks a question');
   const result = await connection.ask('  How much\non groceries?\t ');
-  assert.deepEqual(result, { answer: 'You spent $130.00 on groceries in October.', capReached: false, resetsAt: '' });
+  assert.deepEqual(result, { answer: 'You spent $130.00 on groceries in October.', warnings: [], capReached: false, resetsAt: '' });
   const sent = server.requests.at(-1);
   assert.equal(sent.path, '/api/ask'); assert.equal(sent.method, 'POST');
   assert.equal(sent.cache, 'no-store'); assert.equal(sent.credentials, 'omit');
@@ -219,7 +219,7 @@ test('question bar keeps one question at a time and maps server answers', async 
   const first = connection.ask('One?');
   await assert.rejects(connection.ask('Two?'), { code: 'QUESTION_IN_PROGRESS' });
   release();
-  assert.deepEqual(await first, { answer: 'Last one.', capReached: true, resetsAt: '' });
+  assert.deepEqual(await first, { answer: 'Last one.', warnings: [], capReached: true, resetsAt: '' });
   await assert.rejects(connection.ask('Again?'), { code: 'MONTHLY_QUESTION_LIMIT', status: 429 });
   await assert.rejects(connection.ask('Old server?'), { code: 'AI_QUESTIONS_OFF' });
   // The server's own 404 means the account or household is gone, not that questions are off.
@@ -271,6 +271,18 @@ test('the reset time comes from the server, on answers and on the cap reply, and
   assert.equal((await connection.ask('Odd?')).resetsAt, '');
   assert.equal(resetTime(resets, Date.parse('2026-12-15T00:00:00Z')), resets);
   assert.equal(resetTime('not a date'), '');
+  connection.dispose();
+});
+test('server warnings come back apart from the answer, cleaned and limited, and survive a long answer', async () => {
+  const data = fixture();
+  const warning = 'Some balances were unavailable. This retirement estimate may be incomplete, so we can’t assess your status.';
+  data.ask = () => ({ status: 200, body: { answer: 'x'.repeat(5000), notices: [`  ${warning} `, 42, '', 'y'.repeat(400), 'a', 'b'], cap_reached: false } });
+  const { connection } = await setup(data);
+  const result = await connection.ask('Retirement?');
+  assert.equal(result.answer.length, 4000);
+  assert.deepEqual(result.warnings, [warning, 'y'.repeat(300), 'a']);
+  data.ask = () => ({ status: 200, body: { answer: 'Fine.', notices: 'not a list', cap_reached: false } });
+  assert.deepEqual((await connection.ask('Again?')).warnings, []);
   connection.dispose();
 });
 test('a question in flight is dropped when the person signs out', async () => {

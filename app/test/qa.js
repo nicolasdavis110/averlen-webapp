@@ -32,7 +32,7 @@ data.ask = async ({ question }) => {
   if (!partnerOn) return { status: 428, body: { code: 'AI_PARTNER_CONSENT_REQUIRED' } };
   if (askMode === 'off') return { status: 503, body: { code: 'AI_QUESTIONS_OFF' } };
   if (askMode === 'fail') return { status: 502, body: { code: 'QUESTION_FAILED' } };
-  return { status: 200, body: { answer: `Synthetic answer to “${question}”: you spent $130.00 on groceries in October, across 3 purchases.`, cap_reached: askMode === 'cap', resets_at: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString() } };
+  return { status: 200, body: { answer: `Synthetic answer to “${question}”: you spent $130.00 on groceries in October, across 3 purchases.`, notices: askMode === 'partial' ? ['Some balances were unavailable. This retirement estimate may be incomplete, so we can’t assess your status.'] : [], cap_reached: askMode === 'cap', resets_at: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString() } };
 };
 attachLiveConnection({ enabled: true, appleEnabled: true, questionsEnabled: true }, onState => createConnection({
   auth, baseUrl: 'https://backend.example', fetchImpl: server.fetchImpl, deviceId: async () => 'local-qa',

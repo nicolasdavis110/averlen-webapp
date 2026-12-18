@@ -1,8 +1,8 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=316372bffb';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=316372bffb';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=316372bffb';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=316372bffb';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=316372bffb';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=abdbb6f26b';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=abdbb6f26b';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=abdbb6f26b';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=abdbb6f26b';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=abdbb6f26b';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -101,7 +101,7 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // The sample opens straight into the sample account; only the live page starts signed out.
 // Question bar. Held in page memory only: never written to storage, and wiped
 // with the rest of the records on sign-out or reload.
-const freshAsk = () => ({ draft: '', question: '', answer: '', error: '', notice: '', busy: false, capped: false, resetsAt: '', off: false, consent: 'unknown', available: false, roster: '', seq: 0, focus: '' });
+const freshAsk = () => ({ draft: '', question: '', answer: '', warnings: [], error: '', notice: '', busy: false, capped: false, resetsAt: '', off: false, consent: 'unknown', available: false, roster: '', seq: 0, focus: '' });
 const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
@@ -276,10 +276,17 @@ let askResetTimer = null;
 function lockUntil(resetsAt) {
   const a = state.ask;
   Object.assign(a, { capped: true, resetsAt: resetsAt || nextUtcMonth() });
-  // Unlock on time even if the tab is left open and untouched.
+  scheduleAskUnlock();
+}
+// Unlock on time even if the tab is left open and untouched. Browsers can't
+// wait more than about 24 days in one timer, so long waits go in daily steps.
+function scheduleAskUnlock() {
   clearTimeout(askResetTimer);
+  const a = state.ask;
+  if (!a.capped || !a.resetsAt) return;
   const wait = Date.parse(a.resetsAt) - Date.now() + 1000;
-  if (wait > 0 && wait < 2 ** 31 - 1) askResetTimer = setTimeout(redrawAsk, wait);
+  if (!Number.isFinite(wait)) return;
+  askResetTimer = setTimeout(() => (Date.now() >= Date.parse(a.resetsAt) ? redrawAsk() : scheduleAskUnlock()), Math.max(1000, Math.min(wait, 86_400_000)));
 }
 // A tab left open past the reset shouldn't stay locked.
 function refreshAskLimit() {
@@ -324,7 +331,7 @@ function askStatusHtml(a) {
   if (a.off) return askErrorHtml(a);
   const result = a.busy
     ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-working"><span class="spinner" aria-hidden="true"></span>Looking through your saved records…</p></div>`
-    : a.answer ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-answer">${esc(a.answer)}</p></div>` : '';
+    : a.answer ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-answer">${esc(a.answer)}</p>${a.warnings.map(text => `<p class="ask-warning">${esc(text)}</p>`).join('')}</div>` : '';
   return `${result}${askErrorHtml(a)}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}`;
 }
 const askOffHtml = a => askAgreed(a) && !a.busy ? '<button type="button" class="ask-turn-off" data-ask-consent="off">Turn off AI questions</button>' : '';
@@ -433,13 +440,14 @@ async function submitQuestion() {
   refreshAskLimit();
   if (askLocked(a) || !askAvailable()) return;
   if (!question) { Object.assign(a, { error: 'Type a question first.', notice: '' }); redrawAsk(); return; }
-  Object.assign(a, { busy: true, question, answer: '', error: '', notice: '' });
+  Object.assign(a, { busy: true, question, answer: '', warnings: [], error: '', notice: '' });
   redrawAsk();
   try {
     const result = await connection.ask(question);
     // Signed out, switched account or reloaded meanwhile: drop the answer.
     if (state.liveData !== data) return;
-    Object.assign(a, { answer: result.answer, draft: '' });
+    // Warnings (incomplete balances) come separately, so they always show.
+    Object.assign(a, { answer: result.answer, warnings: result.warnings, draft: '' });
     if (result.capReached) { lockUntil(result.resetsAt); a.notice = `That was the last question for this month. Questions come back ${allowanceText(a.resetsAt)}.`; }
   } catch (error) {
     if (state.liveData !== data || error.code === 'SESSION_CHANGED') return;
@@ -448,7 +456,9 @@ async function submitQuestion() {
     if (error.code === 'AI_PARTNER_CONSENT_REQUIRED') { Object.assign(a, { consent: 'waiting', error: 'That question wasn’t sent, because not everyone in your household has AI questions on.' }); return; }
     a.error = liveMessage(error);
     if (error.code === 'MONTHLY_QUESTION_LIMIT') { lockUntil(error.resetsAt); a.error = `You've used this month's questions. They come back ${allowanceText(a.resetsAt)}.`; }
-    if (['AI_QUESTIONS_OFF', 'SUBSCRIPTION_REQUIRED', 'NOT_REGISTERED'].includes(error.code)) a.off = true;
+    // A household change means this page's records are someone else's view:
+    // nothing more is asked until it reloads.
+    if (['AI_QUESTIONS_OFF', 'SUBSCRIPTION_REQUIRED', 'NOT_REGISTERED', 'HOUSEHOLD_CHANGED'].includes(error.code)) a.off = true;
   } finally {
     if (state.liveData === data) { a.busy = false; redrawAsk(); if (a.consent === 'unknown') void loadAskConsent(); }
   }
@@ -1077,6 +1087,11 @@ const recheckAsk = () => {
 };
 document.addEventListener('visibilitychange', recheckAsk);
 window.addEventListener('focus', recheckAsk);
+// A tab left in front also checks once a minute, so waiting turns into on (or
+// on into off) without a click.
+setInterval(() => {
+  if (document.visibilityState === 'visible' && !state.ask.busy && ['waiting', 'on'].includes(state.ask.consent)) void loadAskConsent({ quiet: true });
+}, 60_000);
 document.querySelector('#month').addEventListener('change', event => { state.month = event.target.value; render(); announce(`Showing ${monthLabel(state.month)}.`); });
 document.querySelector('#about-preview').addEventListener('click', openAbout);
 document.querySelector('#close-dialog').addEventListener('click', () => dialog.close());

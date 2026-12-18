@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=316372bffb';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=316372bffb';
+import { createIdleGuard } from './idle.js?v=abdbb6f26b';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=abdbb6f26b';
 
 // When the question allowance starts again, as the server reports it: an ISO
 // time within the next ~32 days, or '' if missing or implausible.
@@ -273,7 +273,11 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         }
         const answer = typeof result.answer === 'string' ? result.answer.trim() : '';
         if (!answer) throw new ConnectionError('QUESTION_FAILED');
-        return { answer: answer.slice(0, 4000), capReached: result.cap_reached === true, resetsAt: resetTime(result.resets_at) };
+        // Warnings the server adds (incomplete balances) are kept apart, so a
+        // long answer can't push them off the end.
+        const warnings = (Array.isArray(result.notices) ? result.notices : [])
+          .filter(text => typeof text === 'string' && text.trim()).slice(0, 3).map(text => text.trim().slice(0, 300));
+        return { answer: answer.slice(0, 4000), warnings, capReached: result.cap_reached === true, resetsAt: resetTime(result.resets_at) };
       } finally { asking = false; }
     },
     // Whether this person has turned AI questions on in this household, and
