@@ -230,20 +230,29 @@ test('question bar keeps one question at a time and maps server answers', async 
 });
 test('the AI choice is read and saved separately, before any question text is sent', async () => {
   const data = fixture(), choices = [];
-  data.askConsent = request => { if (request) choices.push(request); return { status: 200, body: { agreed: request ? request.agreed : false, household_ready: false, available: true, roster: '1765000000000000', notice_version: 'ai-questions-v2', household_id: data.profile.household.id } }; };
+  data.askConsent = request => { if (request) choices.push(request); return { status: 200, body: { agreed: request ? request.agreed : false, household_ready: false, available: true, roster: 'initial', decision: request ? 'd2' : 'd1', notice_version: 'ai-questions-v2', household_id: data.profile.household.id } }; };
   const { server, connection } = await setup(data);
-  const reply = (agreed) => ({ agreed, householdReady: false, available: true, roster: '1765000000000000', noticeVersion: 'ai-questions-v2' });
-  assert.deepEqual(await connection.askConsent(), reply(false));
+  const reply = (agreed, decision) => ({ agreed, householdReady: false, available: true, roster: 'initial', decision, noticeVersion: 'ai-questions-v2' });
+  assert.deepEqual(await connection.askConsent(), reply(false, 'd1'));
   // On for this person, but the partner hasn't turned it on yet. Turning on
-  // carries the notice version shown and the household members read.
-  assert.deepEqual(await connection.setAskConsent(true, 'ai-questions-v2', '1765000000000000'), reply(true));
-  assert.deepEqual(await connection.setAskConsent(false), reply(false));
+  // carries the notice version shown, the household members and the choice read.
+  assert.deepEqual(await connection.setAskConsent(true, 'ai-questions-v2', 'initial', 'd1'), reply(true, 'd2'));
+  assert.deepEqual(await connection.setAskConsent(false), reply(false, 'd2'));
   assert.deepEqual(choices, [
-    { agreed: true, household_id: data.profile.household.id, notice_version: 'ai-questions-v2', roster: '1765000000000000' },
+    { agreed: true, household_id: data.profile.household.id, notice_version: 'ai-questions-v2', roster: 'initial', decision: 'd1' },
     { agreed: false, household_id: data.profile.household.id },
   ]);
   assert.ok(!server.requests.some(row => row.path === '/api/ask'), 'no question was sent');
   connection.dispose();
+});
+test('a question stopped partway says whether anything was already sent', async () => {
+  for (const sent of [true, false]) {
+    const data = fixture();
+    data.ask = () => ({ status: 428, body: { error: 'Sharing changed.', code: 'AI_SHARING_CHANGED', retryable: false, may_have_sent: sent } });
+    const { connection } = await setup(data);
+    await assert.rejects(connection.ask('How much did we spend?'), error => error.code === 'AI_SHARING_CHANGED' && error.mayHaveSent === sent);
+    connection.dispose();
+  }
 });
 test('a consent reply for another household, a 428 and a changed notice are reported', async () => {
   const data = fixture();

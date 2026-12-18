@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=8793b169f4';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=8793b169f4';
+import { createIdleGuard } from './idle.js?v=32f6ccd93a';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=32f6ccd93a';
 
 // When the question allowance starts again, as the server reports it: an ISO
 // time within the next ~32 days, or '' if missing or implausible.
@@ -42,6 +42,8 @@ export function safeMessage(error) {
     AI_CONSENT_REQUIRED: 'Turn on AI questions first.',
     AI_PARTNER_CONSENT_REQUIRED: 'Your partner also needs to turn on AI questions, because answers can use the bank records you share.',
     AI_MEMBERS_CHANGED: 'Someone joined or left your household. Please read the notice again.',
+    AI_DECISION_CHANGED: 'Your choice changed on another device or tab. Check it here and try again.',
+    AI_SHARING_CHANGED: 'Sharing changed, so we stopped this question. Some details may already have been sent.',
     AI_NOTICE_CHANGED: 'This page is out of date. Reload it to see how AI questions work now.',
     SUBSCRIPTION_REQUIRED: 'Questions need an active Averlen plan. Manage your plan in the iPhone or iPad app.',
     HOUSEHOLD_BUSY: 'Averlen is finishing another update. Please try again in a moment.',
@@ -62,10 +64,12 @@ export function cleanQuestion(value) {
 // The server's reply about AI questions: agreed (on for this person),
 // householdReady (on for everyone, so questions work), available (the
 // question bar is switched on for this household), roster (the household's
-// members, sent back when turning it on).
+// members) and decision (this person's current choice), both sent back when
+// turning it on, so a stale page can't turn it on over a newer choice.
 const consentResult = result => ({
   agreed: result.agreed === true, householdReady: result.household_ready === true, available: result.available === true,
-  roster: typeof result.roster === 'string' ? result.roster : '', noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '',
+  roster: typeof result.roster === 'string' ? result.roster : '', decision: typeof result.decision === 'string' ? result.decision : '',
+  noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '',
 });
 
 export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, onState, activity, timeoutMs = 20000, askTimeoutMs = 60000 }) {
@@ -144,6 +148,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         // route or a proxy page doesn't.
         error.fromAverlen = typeof body.error === 'string' || typeof body.code === 'string';
         if (body.resets_at !== undefined) error.resetsAt = resetTime(body.resets_at);
+        if (typeof body.may_have_sent === 'boolean') error.mayHaveSent = body.may_have_sent;
         throw error;
       }
       return body;
@@ -291,12 +296,12 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       if (String(result.household_id || '').toLowerCase() !== String(householdId).toLowerCase()) throw new ConnectionError('HOUSEHOLD_CHANGED');
       return consentResult(result);
     },
-    // Turns AI questions on (for the notice version the page showed and the
-    // household members it read) or off.
-    async setAskConsent(agreed, noticeVersion = '', roster = '') {
+    // Turns AI questions on (for the notice version the page showed, the
+    // household members and the choice it read) or off.
+    async setAskConsent(agreed, noticeVersion = '', roster = '', decision = '') {
       if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
       const result = await askRequest('/api/ask/consent', { method: 'POST', body: {
-        agreed: agreed === true, household_id: snapshot.householdId, ...(agreed === true ? { notice_version: noticeVersion, roster } : {}),
+        agreed: agreed === true, household_id: snapshot.householdId, ...(agreed === true ? { notice_version: noticeVersion, roster, decision } : {}),
       } });
       return consentResult(result);
     },

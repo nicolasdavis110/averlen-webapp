@@ -1,8 +1,8 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=8793b169f4';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=8793b169f4';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=8793b169f4';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=8793b169f4';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=8793b169f4';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=32f6ccd93a';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=32f6ccd93a';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=32f6ccd93a';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=32f6ccd93a';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=32f6ccd93a';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -101,7 +101,7 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // The sample opens straight into the sample account; only the live page starts signed out.
 // Question bar. Held in page memory only: never written to storage, and wiped
 // with the rest of the records on sign-out or reload.
-const freshAsk = () => ({ draft: '', question: '', answer: '', warnings: [], error: '', notice: '', busy: false, capped: false, resetsAt: '', off: false, consent: 'unknown', available: false, roster: '', seq: 0, focus: '' });
+const freshAsk = () => ({ draft: '', question: '', answer: '', warnings: [], error: '', notice: '', busy: false, capped: false, resetsAt: '', off: false, consent: 'unknown', available: false, roster: '', decision: '', seq: 0, focus: '' });
 const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
@@ -385,7 +385,7 @@ function redrawAsk() {
 }
 // Applies the server's answer about this person's choice.
 function applyConsent(a, result) {
-  Object.assign(a, { consent: consentState(result), available: result.available, roster: result.roster });
+  Object.assign(a, { consent: consentState(result), available: result.available, roster: result.roster, decision: result.decision });
 }
 // Reads the person's choice from the server. Each read or change takes a new
 // number, so an older reply arriving late never overwrites a newer one.
@@ -415,7 +415,7 @@ async function chooseAskConsent(agreed) {
   Object.assign(a, { busy: true, error: '', notice: '' });
   redrawAsk();
   try {
-    const result = await connection.setAskConsent(agreed, ASK_NOTICE_VERSION, a.roster);
+    const result = await connection.setAskConsent(agreed, ASK_NOTICE_VERSION, a.roster, a.decision);
     if (state.liveData !== data) return;
     applyConsent(a, result);
     if (agreed) a.focus = a.consent === 'on' ? 'input' : '';
@@ -454,6 +454,14 @@ async function submitQuestion() {
     // Turned off on another device, or a new notice: ask again, keep the question.
     if (error.code === 'AI_CONSENT_REQUIRED') { Object.assign(a, { consent: 'unknown' }); return; }
     if (error.code === 'AI_PARTNER_CONSENT_REQUIRED') { Object.assign(a, { consent: 'waiting', error: 'That question wasn’t sent, because not everyone in your household has AI questions on.' }); return; }
+    // Stopped partway because someone's choice or the household changed: the
+    // server says whether anything had already gone to Anthropic.
+    if (error.code === 'AI_SHARING_CHANGED') {
+      Object.assign(a, { consent: 'unknown', answer: '', warnings: [], error: error.mayHaveSent === false
+        ? 'Sharing changed, so we stopped this question before anything was sent.'
+        : 'Sharing changed, so we stopped this question. Some details may already have been sent.' });
+      return;
+    }
     a.error = liveMessage(error);
     if (error.code === 'MONTHLY_QUESTION_LIMIT') { lockUntil(error.resetsAt); a.error = `You've used this month's questions. They come back ${allowanceText(a.resetsAt)}.`; }
     // A household change means this page's records are someone else's view:

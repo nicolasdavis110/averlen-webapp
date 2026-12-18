@@ -58,7 +58,7 @@ export function fakeServer(data = fixture()) {
     else if (path === '/api/ask/consent') {
       const request = options.method === 'POST' ? JSON.parse(options.body) : null;
       const reply = data.askConsent ? await data.askConsent(request)
-        : { status: 200, body: { agreed: request ? request.agreed : true, household_ready: request ? request.agreed : true, available: true, roster: '1765000000000000', notice_version: 'ai-questions-v2', household_id: data.profile.household.id } };
+        : { status: 200, body: { agreed: request ? request.agreed : true, household_ready: request ? request.agreed : true, available: true, roster: 'initial', decision: 'd1', notice_version: 'ai-questions-v2', household_id: data.profile.household.id } };
       return new Response(JSON.stringify(reply.body), { status: reply.status });
     }
     else if (path === '/api/ask' && options.method === 'POST') {
