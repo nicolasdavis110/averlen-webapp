@@ -24,7 +24,7 @@ data.askConsent = async (request) => {
   await new Promise(resolve => setTimeout(resolve, 300));
   if (askMode === 'off') return { status: 503, body: { code: 'AI_QUESTIONS_OFF' } };
   if (request) consented = request.agreed === true;
-  return { status: 200, body: { agreed: consented, household_ready: consented && partnerOn, notice_version: 'ai-questions-v2', household_id } };
+  return { status: 200, body: { agreed: consented, household_ready: consented && partnerOn, available: true, roster: '1765000000000000', notice_version: 'ai-questions-v2', household_id } };
 };
 data.ask = async ({ question }) => {
   await new Promise(resolve => setTimeout(resolve, askMode === 'slow' ? 4000 : 700));

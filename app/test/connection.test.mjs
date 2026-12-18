@@ -230,14 +230,16 @@ test('question bar keeps one question at a time and maps server answers', async 
 });
 test('the AI choice is read and saved separately, before any question text is sent', async () => {
   const data = fixture(), choices = [];
-  data.askConsent = request => { if (request) choices.push(request); return { status: 200, body: { agreed: request ? request.agreed : false, household_ready: false, notice_version: 'ai-questions-v2', household_id: data.profile.household.id } }; };
+  data.askConsent = request => { if (request) choices.push(request); return { status: 200, body: { agreed: request ? request.agreed : false, household_ready: false, available: true, roster: '1765000000000000', notice_version: 'ai-questions-v2', household_id: data.profile.household.id } }; };
   const { server, connection } = await setup(data);
-  assert.deepEqual(await connection.askConsent(), { agreed: false, householdReady: false, noticeVersion: 'ai-questions-v2' });
-  // On for this person, but the partner hasn't turned it on yet.
-  assert.deepEqual(await connection.setAskConsent(true, 'ai-questions-v2'), { agreed: true, householdReady: false });
-  assert.deepEqual(await connection.setAskConsent(false), { agreed: false, householdReady: false });
+  const reply = (agreed) => ({ agreed, householdReady: false, available: true, roster: '1765000000000000', noticeVersion: 'ai-questions-v2' });
+  assert.deepEqual(await connection.askConsent(), reply(false));
+  // On for this person, but the partner hasn't turned it on yet. Turning on
+  // carries the notice version shown and the household members read.
+  assert.deepEqual(await connection.setAskConsent(true, 'ai-questions-v2', '1765000000000000'), reply(true));
+  assert.deepEqual(await connection.setAskConsent(false), reply(false));
   assert.deepEqual(choices, [
-    { agreed: true, household_id: data.profile.household.id, notice_version: 'ai-questions-v2' },
+    { agreed: true, household_id: data.profile.household.id, notice_version: 'ai-questions-v2', roster: '1765000000000000' },
     { agreed: false, household_id: data.profile.household.id },
   ]);
   assert.ok(!server.requests.some(row => row.path === '/api/ask'), 'no question was sent');
@@ -253,6 +255,8 @@ test('a consent reply for another household, a 428 and a changed notice are repo
   await assert.rejects(connection.ask('First?'), { code: 'AI_CONSENT_REQUIRED', status: 428 });
   reply = { status: 409, body: { code: 'AI_NOTICE_CHANGED', error: 'Changed.' } };
   await assert.rejects(connection.setAskConsent(true, 'ai-questions-v1'), { code: 'AI_NOTICE_CHANGED' });
+  reply = { status: 409, body: { code: 'AI_MEMBERS_CHANGED', error: 'Changed.' } };
+  await assert.rejects(connection.setAskConsent(true, 'ai-questions-v2', 'old'), { code: 'AI_MEMBERS_CHANGED' });
   connection.dispose();
 });
 test('the reset time comes from the server, on answers and on the cap reply, and nonsense is ignored', async () => {

@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=af4f783259';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=af4f783259';
+import { createIdleGuard } from './idle.js?v=316372bffb';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=316372bffb';
 
 // When the question allowance starts again, as the server reports it: an ISO
 // time within the next ~32 days, or '' if missing or implausible.
@@ -41,7 +41,8 @@ export function safeMessage(error) {
     QUESTION_FAILED: 'Sorry, that question couldn’t be answered right now. Please try again.',
     AI_CONSENT_REQUIRED: 'Turn on AI questions first.',
     AI_PARTNER_CONSENT_REQUIRED: 'Your partner also needs to turn on AI questions, because answers can use the bank records you share.',
-    AI_NOTICE_CHANGED: 'How AI questions work has changed. Please read it again.',
+    AI_MEMBERS_CHANGED: 'Someone joined or left your household. Please read the notice again.',
+    AI_NOTICE_CHANGED: 'This page is out of date. Reload it to see how AI questions work now.',
     SUBSCRIPTION_REQUIRED: 'Questions need an active Averlen plan. Manage your plan in the iPhone or iPad app.',
     HOUSEHOLD_BUSY: 'Averlen is finishing another update. Please try again in a moment.',
   };
@@ -58,6 +59,15 @@ export function cleanQuestion(value) {
   return text && text.length <= MAX_QUESTION_LENGTH ? text : null;
 }
 // A hand-off to the larger model can take a while; bank reads keep 20 seconds.
+// The server's reply about AI questions: agreed (on for this person),
+// householdReady (on for everyone, so questions work), available (the
+// question bar is switched on for this household), roster (the household's
+// members, sent back when turning it on).
+const consentResult = result => ({
+  agreed: result.agreed === true, householdReady: result.household_ready === true, available: result.available === true,
+  roster: typeof result.roster === 'string' ? result.roster : '', noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '',
+});
+
 export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, onState, activity, timeoutMs = 20000, askTimeoutMs = 60000 }) {
   if (!/^https:\/\/[^/]+\/?$/.test(baseUrl)) throw new ConnectionError('INVALID_BACKEND');
   let generation = 0, controller = new AbortController(), current = null, snapshot = null, busy = false;
@@ -275,15 +285,16 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       const householdId = snapshot.householdId;
       const result = await askRequest('/api/ask/consent', { method: 'GET' });
       if (String(result.household_id || '').toLowerCase() !== String(householdId).toLowerCase()) throw new ConnectionError('HOUSEHOLD_CHANGED');
-      return { agreed: result.agreed === true, householdReady: result.household_ready === true, noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '' };
+      return consentResult(result);
     },
-    // Turns AI questions on (for the notice version shown) or off.
-    async setAskConsent(agreed, noticeVersion = '') {
+    // Turns AI questions on (for the notice version the page showed and the
+    // household members it read) or off.
+    async setAskConsent(agreed, noticeVersion = '', roster = '') {
       if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
       const result = await askRequest('/api/ask/consent', { method: 'POST', body: {
-        agreed: agreed === true, household_id: snapshot.householdId, ...(agreed === true ? { notice_version: noticeVersion } : {}),
+        agreed: agreed === true, household_id: snapshot.householdId, ...(agreed === true ? { notice_version: noticeVersion, roster } : {}),
       } });
-      return { agreed: result.agreed === true, householdReady: result.household_ready === true };
+      return consentResult(result);
     },
     provider() { return auth.provider(auth.currentUser()); },
     async exportData(password = '') {

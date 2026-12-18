@@ -1,7 +1,8 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=af4f783259';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=af4f783259';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=af4f783259';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=af4f783259';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=316372bffb';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=316372bffb';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=316372bffb';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=316372bffb';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=316372bffb';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -100,7 +101,7 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // The sample opens straight into the sample account; only the live page starts signed out.
 // Question bar. Held in page memory only: never written to storage, and wiped
 // with the rest of the records on sign-out or reload.
-const freshAsk = () => ({ draft: '', question: '', answer: '', error: '', notice: '', busy: false, capped: false, resetsAt: '', off: false, consent: 'unknown', noticeVersion: '', focus: '' });
+const freshAsk = () => ({ draft: '', question: '', answer: '', error: '', notice: '', busy: false, capped: false, resetsAt: '', off: false, consent: 'unknown', available: false, roster: '', seq: 0, focus: '' });
 const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
@@ -285,40 +286,54 @@ function refreshAskLimit() {
   const a = state.ask;
   if (a.capped && a.resetsAt && Date.now() >= Date.parse(a.resetsAt)) Object.assign(a, { capped: false, resetsAt: '', notice: '', error: '' });
 }
-// consent: 'unknown' (not asked yet), 'loading', 'needed' (show the notice),
-// 'off' (turned off or Not now), 'waiting' (on for this person, but another
-// household member hasn't turned it on) or 'on'. Nothing typed is sent until 'on'.
+// consent: the server's answer for this person and household. 'unknown' (not
+// asked yet), 'loading', 'error' (couldn't check: never shown as off),
+// 'needed' (off: show the notice), 'off' (off, notice dismissed with Not now
+// or after turning off), 'waiting' (on for this person, not yet for everyone),
+// 'on', 'stale' (the page's notice is out of date: reload) or 'unavailable'
+// (no AI questions on this server). Nothing typed is sent until 'on'.
 const consentState = result => result.agreed ? (result.householdReady ? 'on' : 'waiting') : 'needed';
-const askOn = a => a.consent === 'on';
+const askOn = a => a.consent === 'on' && a.available;
+const askAgreed = a => a.consent === 'on' || a.consent === 'waiting';
 const askLocked = a => a.busy || a.capped || a.off || !askOn(a);
+// The choice can be seen and turned off whenever the page is signed in, with
+// or without a plan, and even with the question bar switched off.
+const askChoiceReachable = () => Boolean(isLivePage && state.liveData && liveConnection?.askConsent && liveConfiguration?.questionsEnabled);
 const askExamplesHtml = a => askOn(a) && !a.busy && !a.answer && !a.error && !askLocked(a)
   ? ASK_EXAMPLES.map(text => `<button type="button" class="ask-example" data-ask-example="${esc(text)}">${esc(text)}</button>`).join('') : '';
-// Shown before the first question, per person and household. The server keeps
-// the choice; it can be turned off below the question box.
-const ASK_CONSENT = `<div class="ask-consent" role="group" aria-labelledby="ask-consent-title">
-  <p class="ask-consent-title" id="ask-consent-title" tabindex="-1">Turn on AI questions?</p>
-  <p>Questions are answered by Anthropic’s Claude AI. When you ask, Averlen sends your question and details from records you can see, which can include shared household transactions, merchant names, dates, amounts, subscriptions and retirement estimates.</p>
-  <p>Don’t type names, account numbers or other sensitive details. Anthropic doesn’t train its models on this data and generally deletes it within 30 days, with exceptions for safety and legal reasons. Averlen keeps your choice and how much your household has used, not your questions or the answers.</p>
-  <p>In a shared household, questions work only after both of you turn this on, because answers can include bank records either of you connected. You can turn it off here at any time. <a href="https://averlen.app/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>
-  <div class="ask-consent-actions"><button type="button" class="button primary" data-ask-consent="yes">Turn on</button><button type="button" class="button" data-ask-consent="no">Not now</button></div>
-</div>`;
+const askErrorHtml = a => a.error ? `<p class="ask-error">${esc(a.error)}</p>` : '';
+// The parts shared by the Home card and Settings: everything about the choice.
+function askChoiceHtml(a, where) {
+  if (a.busy && a.consent !== 'on') return '<p class="ask-working"><span class="spinner" aria-hidden="true"></span>Saving your choice…</p>';
+  if (a.consent === 'loading' || a.consent === 'unknown') return '<p class="ask-working"><span class="spinner" aria-hidden="true"></span>Checking AI questions…</p>';
+  if (a.consent === 'error') return `<div class="ask-off"><p>Couldn’t check whether AI questions are on.</p><button type="button" class="button" data-ask-consent="refresh">Try again</button></div>${askErrorHtml(a)}`;
+  if (a.consent === 'stale') return `<div class="ask-off"><p>This page is out of date. Reload it to see how AI questions work now.</p><button type="button" class="button" data-ask-consent="reload">Reload</button></div>`;
+  if (a.consent === 'waiting') return `<div class="ask-off"><p>Your choice is saved. AI questions will work once everyone in your household turns them on. It’s optional for them too.</p><button type="button" class="button" data-ask-consent="refresh">Check again</button></div>${askErrorHtml(a)}`;
+  if (a.consent === 'on' && where === 'settings') return `<div class="ask-off"><p>AI questions are on for everyone in your household.</p></div>${askErrorHtml(a)}`;
+  const canTurnOn = askAvailable() && a.available;
+  if (a.consent === 'needed' && canTurnOn && where === 'home') return `${ASK_NOTICE_HTML}${askErrorHtml(a)}`;
+  if (a.consent === 'needed' || a.consent === 'off') {
+    const turnOn = !canTurnOn ? '' : where === 'home' ? '<button type="button" class="button" data-ask-consent="show">Turn on AI questions</button>' : '<p class="note">You can turn them on from the question box on Home.</p>';
+    return `<div class="ask-off"><p>AI questions are off for you.</p>${turnOn}</div>${askErrorHtml(a)}`;
+  }
+  return '';
+}
 function askStatusHtml(a) {
-  if (a.consent === 'needed') return `${ASK_CONSENT}${a.error ? `<p class="ask-error">${esc(a.error)}</p>` : ''}`;
-  if (a.consent === 'loading' || a.consent === 'unknown') return '<p class="ask-working"><span class="spinner" aria-hidden="true"></span>Loading…</p>';
-  if (a.consent === 'waiting') return `<div class="ask-off"><p>AI questions are on for you. They’ll work once your partner turns them on too, because answers can use the bank records you share.</p></div>${a.error ? `<p class="ask-error">${esc(a.error)}</p>` : ''}`;
-  if (a.consent === 'off' && a.off) return a.error ? `<p class="ask-error">${esc(a.error)}</p>` : '';
-  if (a.consent === 'off') return `<div class="ask-off"><p>AI questions are off for you.</p><button type="button" class="button" data-ask-consent="show">Turn on AI questions</button></div>${a.error ? `<p class="ask-error">${esc(a.error)}</p>` : ''}`;
+  if (a.consent !== 'on') return askChoiceHtml(a, 'home');
+  if (!a.available) return '<div class="ask-off"><p>The question bar is switched off right now.</p></div>';
+  if (a.off) return askErrorHtml(a);
   const result = a.busy
     ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-working"><span class="spinner" aria-hidden="true"></span>Looking through your saved records…</p></div>`
     : a.answer ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-answer">${esc(a.answer)}</p></div>` : '';
-  return `${result}${a.error ? `<p class="ask-error">${esc(a.error)}</p>` : ''}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}`;
+  return `${result}${askErrorHtml(a)}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}`;
 }
-const askOffHtml = a => (askOn(a) || a.consent === 'waiting') && !a.busy ? '<button type="button" class="ask-turn-off" data-ask-consent="off">Turn off AI questions</button>' : '';
+const askOffHtml = a => askAgreed(a) && !a.busy ? '<button type="button" class="ask-turn-off" data-ask-consent="off">Turn off AI questions</button>' : '';
 function askCard() {
   if (!askAvailable()) return '';
   refreshAskLimit();
   const a = state.ask;
-  if (a.consent === 'unknown') queueMicrotask(loadAskConsent);
+  if (a.consent === 'unknown') queueMicrotask(() => loadAskConsent());
+  if (a.consent === 'unavailable') return '';
   return `<section class="card ask-card" id="ask-card" aria-labelledby="ask-label">
     <form class="ask-form" id="ask-form" novalidate ${askOn(a) ? '' : 'hidden'}><label id="ask-label" class="overline" for="ask-input">Ask about your money</label>
     <p class="ask-note" id="ask-note">Claude AI writes these answers from your records. They can be incomplete, wrong or out of date, so check them before relying on them. For information only, not financial advice. Ask one question at a time.</p>
@@ -328,12 +343,21 @@ function askCard() {
     <div class="ask-footer" id="ask-footer">${askOffHtml(a)}</div>
   </section>`;
 }
-// Updates the card in place, so the text box keeps focus and the status area
-// stays mounted for screen readers to announce what changed.
+// Settings: see and change the choice, with or without a plan.
+const aiChoiceDialogHtml = () => `<div id="ai-choice" role="status" aria-live="polite">${askChoiceHtml(state.ask, 'settings')}</div><div class="ask-footer" id="ai-choice-footer">${askOffHtml(state.ask)}</div>`;
+function openAiChoice() {
+  if (state.ask.consent === 'unknown' || state.ask.consent === 'error') void loadAskConsent();
+  openDialog('AI questions', aiChoiceDialogHtml());
+}
+// Updates the card (and the Settings dialog) in place, so the text box keeps
+// focus and the status area stays mounted for screen readers to announce what
+// changed.
 function redrawAsk() {
+  const choice = document.querySelector('#ai-choice');
+  if (choice) { choice.innerHTML = askChoiceHtml(state.ask, 'settings'); document.querySelector('#ai-choice-footer').innerHTML = askOffHtml(state.ask); }
   const card = document.querySelector('#ask-card');
   if (!card || state.route !== 'home') return;
-  if (!askAvailable()) { card.remove(); return; }
+  if (!askAvailable() || state.ask.consent === 'unavailable') { card.remove(); return; }
   refreshAskLimit();
   const a = state.ask, form = card.querySelector('#ask-form'), input = card.querySelector('#ask-input'), button = card.querySelector('#ask-form button[type="submit"]');
   form.hidden = !askOn(a);
@@ -352,40 +376,55 @@ function redrawAsk() {
   if (focus === 'input') input.focus({ preventScroll: true });
   if (focus === 'off') card.querySelector('[data-ask-consent="show"]')?.focus({ preventScroll: true });
 }
-// The person's choice for this household, read once per page load.
-async function loadAskConsent() {
+// Applies the server's answer about this person's choice.
+function applyConsent(a, result) {
+  Object.assign(a, { consent: consentState(result), available: result.available, roster: result.roster });
+}
+// Reads the person's choice from the server. Each read or change takes a new
+// number, so an older reply arriving late never overwrites a newer one.
+// quiet: refresh without showing "Checking…" (the page already shows a state).
+async function loadAskConsent({ quiet = false } = {}) {
   const a = state.ask, connection = liveConnection, data = state.liveData;
-  if (a.consent !== 'unknown' || !askAvailable()) return;
-  a.consent = 'loading';
+  if (!askChoiceReachable() || a.busy || a.consent === 'loading') return;
+  const seq = ++a.seq;
+  if (!quiet) { a.consent = 'loading'; redrawAsk(); }
   try {
     const result = await connection.askConsent();
-    if (state.liveData !== data) return;
-    Object.assign(a, { consent: consentState(result), noticeVersion: result.noticeVersion });
+    if (state.liveData !== data || a.seq !== seq) return;
+    applyConsent(a, result);
   } catch (error) {
-    if (state.liveData !== data || error.code === 'SESSION_CHANGED') return;
-    Object.assign(a, { consent: 'off', error: liveMessage(error) });
-    if (['AI_QUESTIONS_OFF', 'SUBSCRIPTION_REQUIRED', 'NOT_REGISTERED'].includes(error.code)) a.off = true;
+    if (state.liveData !== data || a.seq !== seq || error.code === 'SESSION_CHANGED') return;
+    // Unknown is never shown as off: the server may still have it on.
+    if (error.code === 'AI_QUESTIONS_OFF') Object.assign(a, { consent: 'unavailable' });
+    else Object.assign(a, { consent: 'error', error: liveMessage(error) });
   } finally {
-    if (state.liveData === data) redrawAsk();
+    if (state.liveData === data && a.seq === seq) redrawAsk();
   }
 }
 async function chooseAskConsent(agreed) {
   const a = state.ask, connection = liveConnection, data = state.liveData;
-  if (a.busy || !askAvailable()) return;
+  if (a.busy || !askChoiceReachable() || (agreed && !askAvailable())) return;
+  const seq = ++a.seq;
   Object.assign(a, { busy: true, error: '', notice: '' });
   redrawAsk();
   try {
-    const result = await connection.setAskConsent(agreed, a.noticeVersion);
+    const result = await connection.setAskConsent(agreed, ASK_NOTICE_VERSION, a.roster);
     if (state.liveData !== data) return;
-    const next = agreed ? consentState(result) : 'off';
-    Object.assign(a, next === 'on' ? { consent: 'on', focus: 'input' } : next === 'waiting' ? { consent: 'waiting' } : { consent: 'off', answer: '', question: '', focus: 'off' });
+    applyConsent(a, result);
+    if (agreed) a.focus = a.consent === 'on' ? 'input' : '';
+    // Turning off clears what was typed and the last answer.
+    else Object.assign(a, { consent: 'off', draft: '', answer: '', question: '', focus: 'off' });
   } catch (error) {
     if (state.liveData !== data || error.code === 'SESSION_CHANGED') return;
     a.error = liveMessage(error);
-    // A newer notice on the server: read it again before turning on.
-    if (error.code === 'AI_NOTICE_CHANGED') Object.assign(a, { consent: 'unknown' });
+    // The page's notice is older than the server's: only a reload shows the new one.
+    if (error.code === 'AI_NOTICE_CHANGED') a.consent = 'stale';
+    // Anything else (the household changed, a lost reply): read what the
+    // server actually saved, rather than guess.
+    else a.consent = 'unknown';
   } finally {
-    if (state.liveData === data) { a.busy = false; redrawAsk(); if (a.consent === 'unknown') void loadAskConsent(); }
+    if (state.liveData === data && a.seq === seq) { a.busy = false; redrawAsk(); if (a.consent === 'unknown') void loadAskConsent({ quiet: true }); }
+    else if (state.liveData === data) a.busy = false;
   }
 }
 async function submitQuestion() {
@@ -406,7 +445,7 @@ async function submitQuestion() {
     if (state.liveData !== data || error.code === 'SESSION_CHANGED') return;
     // Turned off on another device, or a new notice: ask again, keep the question.
     if (error.code === 'AI_CONSENT_REQUIRED') { Object.assign(a, { consent: 'unknown' }); return; }
-    if (error.code === 'AI_PARTNER_CONSENT_REQUIRED') { Object.assign(a, { consent: 'waiting' }); return; }
+    if (error.code === 'AI_PARTNER_CONSENT_REQUIRED') { Object.assign(a, { consent: 'waiting', error: 'That question wasn’t sent, because not everyone in your household has AI questions on.' }); return; }
     a.error = liveMessage(error);
     if (error.code === 'MONTHLY_QUESTION_LIMIT') { lockUntil(error.resetsAt); a.error = `You've used this month's questions. They come back ${allowanceText(a.resetsAt)}.`; }
     if (['AI_QUESTIONS_OFF', 'SUBSCRIPTION_REQUIRED', 'NOT_REGISTERED'].includes(error.code)) a.off = true;
@@ -755,7 +794,7 @@ function settings() {
   main.innerHTML = `<div class="settings-stack"><button class="card profile-card" data-action="manage-account"><span class="avatar" aria-hidden="true">${esc(initials)}</span><span><strong>${esc(name)}</strong><small>Account, plan, and household</small><span class="plan-badge">${icon(badge.glyph)}${badge.label}</span></span>${chevron}</button>
 <div class="settings-columns"><div class="settings-column"><div class="section-label">EXPERIENCE</div><section class="card settings-card">${settingsRow(state.theme === 'light' ? 'moon' : 'sun', 'Appearance', `${state.theme === 'light' ? 'Light' : 'Dark'} · choose how Averlen looks in this browser`, 'data-theme-action')}</section>
 <div class="section-label">MONEY &amp; DATA</div><section class="card settings-card">${settingsRow('bank', 'Connected banks', live && live.banksUnavailable ? 'Couldn’t load bank connections right now' : banks.length ? `${banks.length} connected · ${esc(banks.slice(0, 2).join(', '))}${banks.length > 2 ? '…' : ''}` : 'No banks connected', 'data-action="banks-info"')}${settingsRow('activity', 'Categories', `${categories.length} categories · labels used across Activity and Trends`, 'data-action="categories-info"')}${settingsRow('arrowOut', 'Export your data', 'Download a portable copy of your saved records', 'data-action="manage-account"')}${live ? '' : settingsRow('repeat', 'Reset sample changes', 'Restore the original transactions, accounts, and plans', 'data-action="reset-sample"')}</section></div>
-<div class="settings-column"><div class="section-label">SECURITY &amp; SUPPORT</div><section class="card settings-card">${settingsRow('shield', 'Saved data & account', 'Export, manage your plan, or delete your account', 'data-action="manage-account"')}${settingsRow('doc', 'Privacy policy', 'See how Averlen handles your information', 'href="https://averlen.app/privacy.html" target="_blank" rel="noopener"')}${settingsRow('doc', 'Terms of service', 'Review the terms for using Averlen', 'href="https://averlen.app/terms.html" target="_blank" rel="noopener"')}${settingsRow('spark', 'Help & feedback', 'Share an idea or tell us what is not working', 'href="https://averlen.app/support.html" target="_blank" rel="noopener"')}${settingsRow('activity', live ? 'About web access' : 'About this preview', live ? 'What the website can and can’t do' : 'How the sample preview works', 'data-action="about"')}</section>
+<div class="settings-column"><div class="section-label">SECURITY &amp; SUPPORT</div><section class="card settings-card">${settingsRow('shield', 'Saved data & account', 'Export, manage your plan, or delete your account', 'data-action="manage-account"')}${askChoiceReachable() ? settingsRow('spark', 'AI questions', 'See whether they’re on, or turn them off', 'data-action="ai-questions"') : ''}${settingsRow('doc', 'Privacy policy', 'See how Averlen handles your information', 'href="https://averlen.app/privacy.html" target="_blank" rel="noopener"')}${settingsRow('doc', 'Terms of service', 'Review the terms for using Averlen', 'href="https://averlen.app/terms.html" target="_blank" rel="noopener"')}${settingsRow('spark', 'Help & feedback', 'Share an idea or tell us what is not working', 'href="https://averlen.app/support.html" target="_blank" rel="noopener"')}${settingsRow('activity', live ? 'About web access' : 'About this preview', live ? 'What the website can and can’t do' : 'How the sample preview works', 'data-action="about"')}</section>
 <button class="button sign-out" data-action="logout">Sign out</button><p class="settings-footer">${live ? 'Averlen for the web · Read-only access to your saved records' : 'Averlen web preview · Sample data, resets on reload'}</p></div></div></div>`;
 }
 function showSettingsInfo(kind) {
@@ -1029,11 +1068,11 @@ document.querySelector('#month').value = state.month;
 // Redraw when someone returns to a tab left open overnight.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && refreshClock() && state.route !== 'login') render(); });
 // The question allowance resets on UTC time, which needn't be a local date change.
-// Back on the tab: unlock a passed reset, and check whether a partner has
-// turned AI questions on meanwhile.
+// Back on the tab: unlock a passed reset, and check the choice again (a
+// partner may have turned AI questions on or off meanwhile).
 const recheckAsk = () => {
   if (document.visibilityState !== 'visible') return;
-  if (state.ask.consent === 'waiting' && !state.ask.busy) { state.ask.consent = 'unknown'; void loadAskConsent(); return; }
+  if (['waiting', 'on', 'needed', 'off'].includes(state.ask.consent)) void loadAskConsent({ quiet: true });
   if (state.ask.capped) redrawAsk();
 };
 document.addEventListener('visibilitychange', recheckAsk);
@@ -1051,6 +1090,7 @@ document.addEventListener('click', event => {
       'start-demo-account': () => { state.session = true; state.deletedPreview = false; navigate('account'); },
       'manage-account': () => navigate('account'),
       'reload-live': () => { void liveConnection?.refresh(); },
+      'ai-questions': openAiChoice,
       'open-settings': () => navigate('settings'),
       logout: () => { if (isLivePage) { void liveSignOut(); return; } resetSample(); state.session = false; state.pendingRoute = null; state.deletedPreview = false; location.href = '../'; },
       'reset-sample': () => { if (isLivePage) { void liveConnection?.refresh(); return; } resetSample(); render(); announce('Sample changes reset.'); },
@@ -1082,6 +1122,8 @@ document.addEventListener('click', event => {
     // Not now only hides the notice for this visit; nothing is saved or sent.
     else if (choice === 'no') { Object.assign(state.ask, { consent: 'off', error: '', focus: 'off' }); redrawAsk(); }
     else if (choice === 'show') { Object.assign(state.ask, { consent: 'needed', error: '', focus: 'notice' }); redrawAsk(); }
+    else if (choice === 'refresh') { state.ask.error = ''; void loadAskConsent(); }
+    else if (choice === 'reload') location.reload();
     return;
   }
   const comingUpTab = event.target.closest('[data-coming-up-tab]');
