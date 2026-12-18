@@ -32,6 +32,13 @@ an isolated checkout of that exact commit and contains no runtime secrets.
   refresh, direct financial database, or Plaid request. The server's sync GET
   records device cursor metadata and authenticated requests may update activity
   timestamps; "read-only" refers to the financial records.
+- The question bar (Home, `config.questionsEnabled`, off until the server's
+  migration 042 and `AI_QUESTIONS_ENABLED` are live) posts one question at a
+  time to `/api/ask` with the browser's time zone. Questions and answers live
+  in page memory only and are wiped with the records on sign-out. The server
+  enforces the plan, the household's $1 monthly allowance and who sees what.
+  A server without the route (404) reads as "not available", never as an
+  account problem. QA: `app/test/qa.js` with `?ask=cap|off|fail|slow`.
 - Household identity is checked across profile, billing, sync envelope, and
   each row. Soft-deleted/purged records are removed. Transfer/exclusion flags,
   investment setting, and personal Trends exclusions are honored. Activity can

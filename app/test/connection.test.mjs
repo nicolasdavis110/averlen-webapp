@@ -182,3 +182,65 @@ test('every bank\'s balance is requested at once and results keep the listed ord
   assert.deepEqual(events.at(-1).data.bankAccounts.map(account => account.id), ['acct-checking', 'acct-card', 'acct-savings']);
   connection.dispose();
 });
+test('question bar posts the cleaned question and time zone and returns the answer', async () => {
+  const { server, connection } = await setup();
+  assert.ok(!server.requests.some(row => row.path === '/api/ask'), 'loading never asks a question');
+  const result = await connection.ask('  How much\non groceries?\t ');
+  assert.deepEqual(result, { answer: 'You spent $130.00 on groceries in October.', capReached: false });
+  const sent = server.requests.at(-1);
+  assert.equal(sent.path, '/api/ask'); assert.equal(sent.method, 'POST');
+  assert.equal(sent.cache, 'no-store'); assert.equal(sent.credentials, 'omit');
+  assert.equal(sent.body.question, 'How much on groceries?');
+  assert.equal(sent.body.time_zone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  assert.deepEqual(Object.keys(sent.body).sort(), ['question', 'time_zone']);
+  connection.dispose();
+});
+test('question bar refuses empty or over-long questions without a request', async () => {
+  const { server, connection } = await setup();
+  const before = server.requests.length;
+  await assert.rejects(connection.ask('   '), { code: 'INVALID_QUESTION' });
+  await assert.rejects(connection.ask('x'.repeat(301)), { code: 'INVALID_QUESTION' });
+  assert.equal((await connection.ask('x'.repeat(300))).capReached, false);
+  assert.equal(server.requests.length, before + 1);
+  connection.dispose();
+});
+test('question bar keeps one question at a time and maps server answers', async () => {
+  const data = fixture();
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const replies = [async () => { await gate; return { status: 200, body: { answer: 'Last one.', cap_reached: true } }; },
+    () => ({ status: 429, body: { code: 'MONTHLY_QUESTION_LIMIT' } }),
+    () => ({ status: 404, body: {} }),
+    () => ({ status: 200, body: { answer: '  ', cap_reached: false } }),
+    () => ({ status: 402, body: { code: 'SUBSCRIPTION_REQUIRED' } })];
+  data.ask = () => replies.shift()();
+  const { connection } = await setup(data);
+  const first = connection.ask('One?');
+  await assert.rejects(connection.ask('Two?'), { code: 'QUESTION_IN_PROGRESS' });
+  release();
+  assert.deepEqual(await first, { answer: 'Last one.', capReached: true });
+  await assert.rejects(connection.ask('Again?'), { code: 'MONTHLY_QUESTION_LIMIT', status: 429 });
+  await assert.rejects(connection.ask('Old server?'), { code: 'AI_QUESTIONS_OFF' });
+  await assert.rejects(connection.ask('Blank?'), { code: 'QUESTION_FAILED' });
+  await assert.rejects(connection.ask('Lapsed?'), { code: 'SUBSCRIPTION_REQUIRED' });
+  connection.dispose();
+});
+test('a question in flight is dropped when the person signs out', async () => {
+  const data = fixture();
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  data.ask = async () => { await gate; return { status: 200, body: { answer: 'Too late.', cap_reached: false } }; };
+  const { connection } = await setup(data);
+  const pending = connection.ask('Still there?');
+  await connection.signOut();
+  release();
+  await assert.rejects(pending, { code: 'SESSION_CHANGED' });
+  connection.dispose();
+});
+test('every question bar code has its own message', () => {
+  for (const code of ['AI_QUESTIONS_OFF', 'INVALID_QUESTION', 'MONTHLY_QUESTION_LIMIT', 'QUESTION_IN_PROGRESS', 'ASK_RATE_LIMITED', 'QUESTION_FAILED', 'SUBSCRIPTION_REQUIRED', 'HOUSEHOLD_BUSY']) {
+    assert.notEqual(safeMessage({ code, status: 400 }), 'Could not finish this request. Please try again.', code);
+  }
+});
+test('the question bar ships switched off', async () => {
+  const { configuration } = await import('../config.js');
+  assert.equal(configuration.questionsEnabled, false);
+});

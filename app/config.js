@@ -6,6 +6,9 @@ export const configuration = {
   appleEnabled: true,
   backendUrl: 'https://candor-plaid-server-production.up.railway.app',
   allowedOrigins: ['https://app.averlen.app'],
+  // Question bar. Stays off until the server release, migration 042 and the
+  // server's AI_QUESTIONS_ENABLED flag are all live, then the privacy policy.
+  questionsEnabled: false,
   firebase: {
     apiKey: 'AIzaSyB3Y7v3VJ0IjQPKzhMItKb7dQ2SGyYJcuI',
     projectId: 'candor-85672',

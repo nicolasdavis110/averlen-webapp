@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=0f5c1d0d44';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=0f5c1d0d44';
+import { createIdleGuard } from './idle.js?v=0ec37f475f';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=0ec37f475f';
 
 export class ConnectionError extends Error {
   constructor(code, status = 0) { super(code); this.code = code; this.status = status; }
@@ -27,16 +27,32 @@ export function safeMessage(error) {
     ACCOUNT_DELETION_FINALIZING: 'Your previous account deletion is still finishing. Try again shortly.',
     REAUTH_REQUIRED: 'Please confirm your identity again before continuing.',
     WEB_NOT_READY: 'Web sign-in is being prepared. You can explore the sample preview for now.',
+    AI_QUESTIONS_OFF: 'Questions aren’t available right now. Please try again later.',
+    INVALID_QUESTION: 'Ask a question of up to 300 characters.',
+    MONTHLY_QUESTION_LIMIT: 'You’ve used this month’s questions. They’ll be back on the 1st.',
+    QUESTION_IN_PROGRESS: 'Another question is still being answered. Try again in a moment.',
+    ASK_RATE_LIMITED: 'Too many questions at once. Try again in a moment.',
+    QUESTION_FAILED: 'Sorry, that question couldn’t be answered right now. Please try again.',
+    SUBSCRIPTION_REQUIRED: 'Questions need an active Averlen plan. Manage your plan in the iPhone or iPad app.',
+    HOUSEHOLD_BUSY: 'Averlen is finishing another update. Please try again in a moment.',
   };
   return messages[error?.code] || (error?.status === 401 ? 'Your sign-in expired. Please sign in again.' : 'Could not finish this request. Please try again.');
 }
 
 // auth is an injected Firebase adapter. This separation keeps credentials,
 // account races, and destructive request ordering independently testable.
-export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, onState, activity, timeoutMs = 20000 }) {
+export const MAX_QUESTION_LENGTH = 300;
+// Same clean-up as the server: control characters become spaces, runs of
+// whitespace collapse, and the result must be 1-300 characters.
+export function cleanQuestion(value) {
+  const text = String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return text && text.length <= MAX_QUESTION_LENGTH ? text : null;
+}
+// A hand-off to the larger model can take a while; bank reads keep 20 seconds.
+export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, onState, activity, timeoutMs = 20000, askTimeoutMs = 60000 }) {
   if (!/^https:\/\/[^/]+\/?$/.test(baseUrl)) throw new ConnectionError('INVALID_BACKEND');
   let generation = 0, controller = new AbortController(), current = null, snapshot = null, busy = false;
-  let locked = false, signingIn = false, suspended = false, signingOut = null;
+  let locked = false, signingIn = false, suspended = false, signingOut = null, asking = false;
   const idle = activity && createIdleGuard({ ...activity, onExpire() {
     // Clear the view and abort requests synchronously, even if Firebase fails.
     void signOut().catch(() => {});
@@ -77,11 +93,11 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
     idle?.check();
     if (context.signal.aborted || context.generation !== generation || auth.currentUser()?.uid !== context.user.uid || current?.uid !== context.user.uid) throw new ConnectionError('SESSION_CHANGED');
   }
-  async function request(path, { method = 'GET', context = capture(), fresh = false, body: payload } = {}) {
+  async function request(path, { method = 'GET', context = capture(), fresh = false, body: payload, timeout = timeoutMs } = {}) {
     assertCurrent(context);
     const token = await auth.token(context.user, fresh); assertCurrent(context);
     let response;
-    const deadline = new AbortController(), timer = setTimeout(() => deadline.abort(), timeoutMs);
+    const deadline = new AbortController(), timer = setTimeout(() => deadline.abort(), timeout);
     const abort = () => deadline.abort(); context.signal.addEventListener('abort', abort, { once: true });
     try {
       response = await fetchImpl(`${baseUrl.replace(/\/$/, '')}${path}`, {
@@ -198,6 +214,29 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       if (!signingIn) return load(auth.currentUser());
     },
     signOut: () => signOut(),
+    // Ask the question bar. Nothing is stored in the browser: the caller keeps
+    // the question and answer in page memory only. The server checks the plan,
+    // the household's monthly allowance and what each member may see.
+    async ask(question) {
+      if (asking) throw new ConnectionError('QUESTION_IN_PROGRESS');
+      const text = cleanQuestion(question);
+      if (!text) throw new ConnectionError('INVALID_QUESTION');
+      let timeZone = null;
+      try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { /* server uses UTC */ }
+      asking = true;
+      try {
+        let result;
+        try { result = await request('/api/ask', { method: 'POST', body: { question: text, ...(timeZone ? { time_zone: timeZone } : {}) }, timeout: askTimeoutMs }); }
+        catch (error) {
+          // A server without the question bar answers 404; that isn't an account problem.
+          if (error.status === 404) throw new ConnectionError('AI_QUESTIONS_OFF', 404);
+          throw error;
+        }
+        const answer = typeof result.answer === 'string' ? result.answer.trim() : '';
+        if (!answer) throw new ConnectionError('QUESTION_FAILED');
+        return { answer: answer.slice(0, 4000), capReached: result.cap_reached === true };
+      } finally { asking = false; }
+    },
     provider() { return auth.provider(auth.currentUser()); },
     async exportData(password = '') {
       const context = await reauthenticate(password);

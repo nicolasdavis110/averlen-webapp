@@ -1,7 +1,7 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=0f5c1d0d44';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=0f5c1d0d44';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=0f5c1d0d44';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=0f5c1d0d44';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=0ec37f475f';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=0ec37f475f';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=0ec37f475f';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=0ec37f475f';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -98,7 +98,10 @@ function savedTheme() { try { const value = localStorage.getItem('averlen.theme'
 const samplePlanning = () => ({ retirement: demoRetirementPlan(), retirementBalance: RETIREMENT.demoBalance, loans: demoLoans(today), debtExtra: 200, split: false, share: 50, lens: 'household' });
 const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse();
 // The sample opens straight into the sample account; only the live page starts signed out.
-const state = { route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
+// Question bar. Held in page memory only: never written to storage, and wiped
+// with the rest of the records on sign-out or reload.
+const freshAsk = () => ({ draft: '', question: '', answer: '', error: '', notice: '', busy: false, capped: false, off: false });
+const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
 const catFor = id => categories.find(cat => cat.id === id) || { name: 'Uncategorized', color: '#6C6E73', icon: 'bag' };
@@ -263,6 +266,54 @@ function showSubscriptions() {
     <p class="note">Annual and quarterly plans count at their monthly cost in the total. To mark a charge as not a subscription, use the iPhone or iPad app.</p>`);
 }
 
+const ASK_EXAMPLES = ['How much did we spend on groceries last month?', 'What are our biggest subscriptions?', 'How much income came in this year?'];
+const askAvailable = () => Boolean(isLivePage && liveConfiguration?.questionsEnabled && state.liveData?.billing?.hasAccess && liveConnection?.ask);
+function askCard() {
+  if (!askAvailable()) return '';
+  const a = state.ask, locked = a.busy || a.capped || a.off;
+  const result = a.busy
+    ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-working"><span class="spinner" aria-hidden="true"></span>Looking through your saved records…</p></div>`
+    : a.answer ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-answer">${esc(a.answer)}</p></div>` : '';
+  const examples = !a.busy && !a.answer && !a.error && !locked
+    ? `<div class="ask-examples" aria-label="Example questions">${ASK_EXAMPLES.map(text => `<button type="button" class="ask-example" data-ask-example="${esc(text)}">${esc(text)}</button>`).join('')}</div>` : '';
+  return `<section class="card ask-card" id="ask-card" aria-labelledby="ask-label">
+    <form class="ask-form" id="ask-form" novalidate><label id="ask-label" class="overline" for="ask-input">Ask about your money</label>
+    <div class="ask-row"><input id="ask-input" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" spellcheck="true" placeholder="How much did we spend eating out in October?" value="${esc(a.draft)}" ${locked ? 'disabled' : ''}><button class="button primary" type="submit" ${locked ? 'disabled' : ''}>${a.busy ? 'Asking…' : 'Ask'}</button></div></form>
+    ${examples}
+    <div class="ask-status" role="status" aria-live="polite" aria-busy="${a.busy}">${result}${a.error ? `<p class="ask-error">${esc(a.error)}</p>` : ''}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}</div>
+    <p class="ask-note">Answers are written by AI (Anthropic’s Claude) from your saved records and can be wrong. Averlen doesn’t keep your questions. General information, not financial advice.</p>
+  </section>`;
+}
+function redrawAsk() {
+  const card = document.querySelector('#ask-card');
+  if (!card || state.route !== 'home') return;
+  const hadFocus = card.contains(document.activeElement) || document.activeElement === document.body;
+  card.outerHTML = askCard();
+  const input = document.querySelector('#ask-input');
+  if (hadFocus && input && !input.disabled && !dialog.open) input.focus({ preventScroll: true });
+}
+async function submitQuestion() {
+  const a = state.ask, connection = liveConnection, data = state.liveData;
+  const question = a.draft.replace(/\s+/g, ' ').trim();
+  if (!question || a.busy || a.capped || a.off || !askAvailable()) return;
+  Object.assign(a, { busy: true, question, answer: '', error: '', notice: '' });
+  redrawAsk();
+  try {
+    const result = await connection.ask(question);
+    // Signed out, switched account or reloaded meanwhile: drop the answer.
+    if (state.liveData !== data) return;
+    Object.assign(a, { answer: result.answer, draft: '', capped: result.capReached });
+    if (result.capReached) a.notice = 'That was the last question for this month. Questions come back on the 1st.';
+    announce('Answer ready.');
+  } catch (error) {
+    if (state.liveData !== data || error.code === 'SESSION_CHANGED') return;
+    a.error = liveMessage(error);
+    if (error.code === 'MONTHLY_QUESTION_LIMIT') a.capped = true;
+    if (['AI_QUESTIONS_OFF', 'SUBSCRIPTION_REQUIRED'].includes(error.code)) a.off = true;
+  } finally {
+    if (state.liveData === data) { a.busy = false; redrawAsk(); }
+  }
+}
 function home() {
   if (state.liveData && !rows.length) { main.innerHTML = '<section class="card account-gate"><h2>No saved transactions yet</h2><p class="note">Open the iPhone or iPad app and let it sync. Then reload your saved records here.</p><button class="button" data-action="reload-live">Reload saved records</button></section>'; return; }
   const data = selectedRows();
@@ -274,7 +325,7 @@ function home() {
   const vsTypical = paced.typicalToday != null ? paced.spent - paced.typicalToday : null;
   const badge = change ? `<span class="delta-pill">${Math.abs(change.percent) < 5 ? `≈ About the same ${change.label}` : `${change.percent > 0 ? '↗' : '↘'} ${Math.abs(change.percent) > 999 ? '999+' : Math.round(Math.abs(change.percent))}% ${change.label}`}</span>` : '<span class="delta-pill quiet">Not enough prior-month data</span>';
   const allocation = categoryTotals(data);
-  main.innerHTML = `<div class="home-layout${story ? '' : ' no-attention'}${allocation.length < 4 ? ' compact-breakdown' : ''}">
+  main.innerHTML = `${askCard()}<div class="home-layout${story ? '' : ' no-attention'}${allocation.length < 4 ? ' compact-breakdown' : ''}">
     <section class="card home-overview">
       <div class="overview-heading"><div class="overline">Spent in ${longMonth(state.month)}</div><span class="period-tag">${state.month === currentMonth ? 'Month to date' : monthLabel(state.month)}</span></div>
       <div class="hero-number">${money(sum.spending)}</div>
@@ -756,6 +807,7 @@ function clearLiveRecords() {
   dismissedChanges.clear(); clearMerchantMatches();
   trendLineObserver?.disconnect(); trendLineObserver = null;
   state.comingUpTab = 'upcoming';
+  state.ask = freshAsk();
   main.replaceChildren();
   announce('');
   document.querySelector('#dialog-title').textContent = '';
@@ -909,6 +961,8 @@ document.addEventListener('click', event => {
     if (location.hash === '#activity') { state.route = 'activity'; render(); } else location.hash = 'activity';
     return;
   }
+  const askExample = event.target.closest('[data-ask-example]');
+  if (askExample) { state.ask.draft = askExample.dataset.askExample; void submitQuestion(); return; }
   const comingUpTab = event.target.closest('[data-coming-up-tab]');
   if (comingUpTab) { showComingUp(comingUpTab.dataset.comingUpTab); return; }
   const comingUpHistory = event.target.closest('[data-coming-up-history]');
@@ -945,6 +999,13 @@ document.addEventListener('click', event => {
   if (monthButton) { state.month = monthButton.dataset.month === state.month && monthButton.classList.contains('bar-button') ? currentMonth : monthButton.dataset.month; document.querySelector('#month').value = state.month; render(); announce(`Showing ${monthLabel(state.month)}.`); }
   if (event.target.closest('[data-theme-action]')) { state.theme = state.theme === 'light' ? 'dark' : 'light'; setTheme(); if (state.route === 'settings') settings(); }
 });
+// The page's CSP blocks form navigation; the question form only ever runs here.
+document.addEventListener('submit', event => {
+  if (event.target.id !== 'ask-form') return;
+  event.preventDefault();
+  void submitQuestion();
+});
+document.addEventListener('input', event => { if (event.target.id === 'ask-input') state.ask.draft = event.target.value; });
 function route(sessionChanged = false) {
   const destination = location.hash.slice(1);
   if (destination === 'main' && !sessionChanged) { main.focus(); return; }
