@@ -14,6 +14,8 @@ const auth = fakeAuth(), server = fakeServer(data);
 // Question bar stand-in: ?ask=cap, ?ask=off, ?ask=fail or ?ask=slow show those
 // states; ?ask=consent asks for the one-time notice first.
 const askMode = new URLSearchParams(location.search).get('ask');
+// ?ask=empty: a household with no transactions still gets the question card.
+if (askMode === 'empty') data.payload.changes.transactions.length = 0;
 let consented = askMode !== 'consent';
 data.ask = async ({ question, consent }) => {
   await new Promise(resolve => setTimeout(resolve, askMode === 'slow' ? 4000 : 700));
@@ -21,7 +23,7 @@ data.ask = async ({ question, consent }) => {
   if (!consented) return { status: 428, body: { code: 'AI_CONSENT_REQUIRED' } };
   if (askMode === 'off') return { status: 503, body: { code: 'AI_QUESTIONS_OFF' } };
   if (askMode === 'fail') return { status: 502, body: { code: 'QUESTION_FAILED' } };
-  return { status: 200, body: { answer: `Synthetic answer to “${question}”: you spent $130.00 on groceries in October, across 3 purchases.`, cap_reached: askMode === 'cap' } };
+  return { status: 200, body: { answer: `Synthetic answer to “${question}”: you spent $130.00 on groceries in October, across 3 purchases.`, cap_reached: askMode === 'cap', resets_at: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString() } };
 };
 attachLiveConnection({ enabled: true, appleEnabled: true, questionsEnabled: true }, onState => createConnection({
   auth, baseUrl: 'https://backend.example', fetchImpl: server.fetchImpl, deviceId: async () => 'local-qa',

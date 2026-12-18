@@ -1,6 +1,12 @@
-import { createIdleGuard } from './idle.js?v=f7811369b3';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=f7811369b3';
+import { createIdleGuard } from './idle.js?v=ac795fcf7d';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=ac795fcf7d';
 
+// When the question allowance starts again, as the server reports it: an ISO
+// time within the next ~32 days, or '' if missing or implausible.
+export function resetTime(value, now = Date.now()) {
+  const at = typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isFinite(at) && at > now - 86_400_000 && at < now + 33 * 86_400_000 ? new Date(at).toISOString() : '';
+}
 export class ConnectionError extends Error {
   constructor(code, status = 0) { super(code); this.code = code; this.status = status; }
 }
@@ -116,6 +122,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         // Averlen's own errors come back as JSON with a message; a missing
         // route or a proxy page doesn't.
         error.fromAverlen = typeof body.error === 'string' || typeof body.code === 'string';
+        if (body.resets_at !== undefined) error.resetsAt = resetTime(body.resets_at);
         throw error;
       }
       return body;
@@ -243,7 +250,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         }
         const answer = typeof result.answer === 'string' ? result.answer.trim() : '';
         if (!answer) throw new ConnectionError('QUESTION_FAILED');
-        return { answer: answer.slice(0, 4000), capReached: result.cap_reached === true };
+        return { answer: answer.slice(0, 4000), capReached: result.cap_reached === true, resetsAt: resetTime(result.resets_at) };
       } finally { asking = false; }
     },
     provider() { return auth.provider(auth.currentUser()); },

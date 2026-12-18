@@ -1,7 +1,7 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=f7811369b3';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=f7811369b3';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=f7811369b3';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=f7811369b3';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=ac795fcf7d';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=ac795fcf7d';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=ac795fcf7d';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=ac795fcf7d';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -100,7 +100,7 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // The sample opens straight into the sample account; only the live page starts signed out.
 // Question bar. Held in page memory only: never written to storage, and wiped
 // with the rest of the records on sign-out or reload.
-const freshAsk = () => ({ draft: '', question: '', answer: '', error: '', notice: '', busy: false, capped: false, cappedMonth: '', off: false, consentNeeded: false });
+const freshAsk = () => ({ draft: '', question: '', answer: '', error: '', notice: '', busy: false, capped: false, resetsAt: '', off: false, consentNeeded: false });
 const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
@@ -270,15 +270,22 @@ const ASK_EXAMPLES = ['How much did we spend on groceries last month?', 'What ar
 const askAvailable = () => Boolean(isLivePage && liveConfiguration?.questionsEnabled && state.liveData?.billing?.hasAccess && liveConnection?.ask);
 // The monthly allowance is counted by UTC month, so it comes back at 00:00 UTC
 // on the 1st, which is the evening of the last day of the month in the US.
-const utcMonth = (at = new Date()) => at.toISOString().slice(0, 7);
-function nextAllowanceText() {
-  const now = new Date(), reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-  return reset.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// The server sends the exact reset time; without it, the next UTC month start.
+const nextUtcMonth = (at = new Date()) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)).toISOString();
+const allowanceText = resetsAt => new Date(resetsAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+let askResetTimer = null;
+function lockUntil(resetsAt) {
+  const a = state.ask;
+  Object.assign(a, { capped: true, resetsAt: resetsAt || nextUtcMonth() });
+  // Unlock on time even if the tab is left open and untouched.
+  clearTimeout(askResetTimer);
+  const wait = Date.parse(a.resetsAt) - Date.now() + 1000;
+  if (wait > 0 && wait < 2 ** 31 - 1) askResetTimer = setTimeout(redrawAsk, wait);
 }
 // A tab left open past the reset shouldn't stay locked.
 function refreshAskLimit() {
   const a = state.ask;
-  if (a.capped && a.cappedMonth && a.cappedMonth !== utcMonth()) Object.assign(a, { capped: false, cappedMonth: '', notice: '', error: '' });
+  if (a.capped && a.resetsAt && Date.now() >= Date.parse(a.resetsAt)) Object.assign(a, { capped: false, resetsAt: '', notice: '', error: '' });
 }
 const askLocked = a => a.busy || a.capped || a.off;
 const askExamplesHtml = a => !a.busy && !a.answer && !a.error && !a.consentNeeded && !askLocked(a)
@@ -339,21 +346,22 @@ async function submitQuestion({ consent = false } = {}) {
     const result = await connection.ask(question, { consent });
     // Signed out, switched account or reloaded meanwhile: drop the answer.
     if (state.liveData !== data) return;
-    Object.assign(a, { answer: result.answer, draft: '', capped: result.capReached, cappedMonth: result.capReached ? utcMonth() : '' });
-    if (result.capReached) a.notice = `That was the last question for this month. Questions come back ${nextAllowanceText()}.`;
+    Object.assign(a, { answer: result.answer, draft: '' });
+    if (result.capReached) { lockUntil(result.resetsAt); a.notice = `That was the last question for this month. Questions come back ${allowanceText(a.resetsAt)}.`; }
   } catch (error) {
     if (state.liveData !== data || error.code === 'SESSION_CHANGED') return;
     // First question from this person: show the notice, keep their question.
     if (error.code === 'AI_CONSENT_REQUIRED') { a.consentNeeded = true; a.focusConsent = true; return; }
     a.error = liveMessage(error);
-    if (error.code === 'MONTHLY_QUESTION_LIMIT') Object.assign(a, { capped: true, cappedMonth: utcMonth(), error: `You've used this month's questions. They come back ${nextAllowanceText()}.` });
+    if (error.code === 'MONTHLY_QUESTION_LIMIT') { lockUntil(error.resetsAt); a.error = `You've used this month's questions. They come back ${allowanceText(a.resetsAt)}.`; }
     if (['AI_QUESTIONS_OFF', 'SUBSCRIPTION_REQUIRED', 'NOT_REGISTERED'].includes(error.code)) a.off = true;
   } finally {
     if (state.liveData === data) { a.busy = false; redrawAsk(); }
   }
 }
 function home() {
-  if (state.liveData && !rows.length) { main.innerHTML = '<section class="card account-gate"><h2>No saved transactions yet</h2><p class="note">Open the iPhone or iPad app and let it sync. Then reload your saved records here.</p><button class="button" data-action="reload-live">Reload saved records</button></section>'; return; }
+  // Ask stays available with no transactions: a saved retirement plan can still be asked about.
+  if (state.liveData && !rows.length) { main.innerHTML = askCard() + '<section class="card account-gate"><h2>No saved transactions yet</h2><p class="note">Open the iPhone or iPad app and let it sync. Then reload your saved records here.</p><button class="button" data-action="reload-live">Reload saved records</button></section>'; return; }
   const data = selectedRows();
   const sum = totals(data);
   const change = monthChange(rows, state.month, today);
@@ -965,6 +973,10 @@ document.querySelector('#month').innerHTML = months.map(month => `<option value=
 document.querySelector('#month').value = state.month;
 // Redraw when someone returns to a tab left open overnight.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && refreshClock() && state.route !== 'login') render(); });
+// The question allowance resets on UTC time, which needn't be a local date change.
+const recheckAsk = () => { if (document.visibilityState === 'visible' && state.ask.capped) redrawAsk(); };
+document.addEventListener('visibilitychange', recheckAsk);
+window.addEventListener('focus', recheckAsk);
 document.querySelector('#month').addEventListener('change', event => { state.month = event.target.value; render(); announce(`Showing ${monthLabel(state.month)}.`); });
 document.querySelector('#about-preview').addEventListener('click', openAbout);
 document.querySelector('#close-dialog').addEventListener('click', () => dialog.close());
