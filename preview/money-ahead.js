@@ -3,7 +3,7 @@
 // step: the same history must give the same estimates on the web as on the
 // phone. Dates are whole days (days since 1970-01-01 on the calendar), which
 // is how the iPhone compares them (startOfDay on both sides).
-import { listedPatterns, guaranteedPatterns, everydayWordBrands, brandEndings } from './subscription-patterns.js?v=93d8338490';
+import { listedPatterns, guaranteedPatterns, everydayWordBrands, brandEndings } from './subscription-patterns.js?v=d60bc5c28b';
 
 // MARK: merchant names (RecurringDetector.swift)
 

@@ -1,8 +1,8 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=93d8338490';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=93d8338490';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=93d8338490';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=93d8338490';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=93d8338490';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=d60bc5c28b';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=d60bc5c28b';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=d60bc5c28b';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=d60bc5c28b';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=d60bc5c28b';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -359,7 +359,9 @@ function askStatusHtml(a) {
   const result = a.busy
     ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-working"><span class="spinner" aria-hidden="true"></span>Looking through your saved records…</p></div>`
     : a.answer ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-answer">${esc(a.answer)}</p>${a.warnings.map(text => `<p class="ask-warning">${esc(text)}</p>`).join('')}</div>` : '';
-  return `${askStoppedHtml(a)}${result}${askErrorHtml(a)}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}`;
+  // Clear: done with this answer (or message). Only the page forgets it; nothing is sent.
+  const clear = !a.busy && (a.answer || a.error || a.stopped) ? '<div class="ask-clear-row"><button type="button" class="ask-turn-off" data-ask-clear>Clear answer</button></div>' : '';
+  return `${askStoppedHtml(a)}${result}${askErrorHtml(a)}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}${clear}`;
 }
 // Turning off is offered whenever it could matter: on, waiting, a saved yes
 // that no longer counts, when the page couldn't check, and while a question
@@ -1220,6 +1222,10 @@ document.addEventListener('click', event => {
     if (months.includes(subscription.dataset.subscriptionMonth)) { state.month = subscription.dataset.subscriptionMonth; document.querySelector('#month').value = state.month; }
     if (location.hash === '#activity') { state.route = 'activity'; render(); } else location.hash = 'activity';
     return;
+  }
+  if (event.target.closest('[data-ask-clear]')) {
+    Object.assign(state.ask, { question: '', answer: '', warnings: [], error: '', stopped: '', focus: 'input' });
+    redrawAsk(); return;
   }
   const askExample = event.target.closest('[data-ask-example]');
   if (askExample) { state.ask.draft = askExample.dataset.askExample; void submitQuestion(); return; }

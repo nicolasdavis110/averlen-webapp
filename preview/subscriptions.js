@@ -2,7 +2,7 @@
 // the input rules from its DerivedTransactionStore overload. Keep the two in
 // step. Unlike Coming up, this works on exact moments, not calendar days: the
 // iPhone measures gaps with timeIntervalSince, so a gap can be 30.96 days.
-import { normalizeMerchant, legacyMerchantKey, subscriptionMatch } from './money-ahead.js?v=93d8338490';
+import { normalizeMerchant, legacyMerchantKey, subscriptionMatch } from './money-ahead.js?v=d60bc5c28b';
 
 const DAY = 86400000;
 const gapDays = (newer, older) => (newer.at - older.at) / DAY;
