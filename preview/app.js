@@ -1,8 +1,8 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=247b0acfb0';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=247b0acfb0';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=247b0acfb0';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=247b0acfb0';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=247b0acfb0';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=e602268454';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=e602268454';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=e602268454';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=e602268454';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=e602268454';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -105,7 +105,7 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // off still works while busy). revision: the household's approval the page
 // last read, sent with each question. stopped: what happened to a question
 // that was stopped, kept on screen until the next question or turning on.
-const freshAsk = () => ({ draft: '', question: '', answer: '', warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
+const freshAsk = () => ({ draft: '', question: '', answer: '', warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', checked: false, available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
 const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
@@ -306,16 +306,21 @@ function refreshAskLimit() {
 const consentState = result => result.agreed ? (result.householdReady ? 'on' : 'waiting') : 'needed';
 const askOn = a => a.consent === 'on' && a.available;
 const askAgreed = a => a.consent === 'on' || a.consent === 'waiting';
+// Hidden until the first check, and for a household this server doesn't offer
+// AI questions to (a pilot) when the person has nothing to turn off, so those
+// households see no card and no Settings row at all.
+const askHiddenHere = a => !a.checked || (a.consent !== 'error' && !a.available && !a.savedOn && !askAgreed(a) && !a.busy && !a.stopped);
 const askLocked = a => a.busy || a.saving || a.capped || a.off || !askOn(a);
 // The choice can be seen and turned off whenever the page is signed in, with
 // or without a plan, with the question bar switched off on the server, and
 // even with this page's own question bar switch off (a rollback). Settings
-// lists it when the bar is on here, the person has a saved yes to turn off,
+// lists it when the bar is on here and the server offers it to this household,
+// the person has a saved yes to turn off,
 // or the page couldn't check (turning off is offered then too). With no
 // records loaded at all, the error screen offers turning off instead.
 const askChoiceReachable = () => Boolean(isLivePage && state.liveData && liveConnection?.askConsent);
 const askChoiceListed = () => askChoiceReachable() && state.ask.consent !== 'unavailable'
-  && Boolean(liveConfiguration?.questionsEnabled || state.ask.savedOn || askAgreed(state.ask) || state.ask.consent === 'error');
+  && Boolean((liveConfiguration?.questionsEnabled && state.ask.available) || state.ask.savedOn || askAgreed(state.ask) || state.ask.consent === 'error');
 // Not now: kept for this tab, person and household, so a refresh or coming
 // back to the tab doesn't bring the notice back. Only "Turn on AI questions" does.
 const notNowKey = () => `averlen.ask-not-now.${state.liveData?.profile?.household?.id || ''}.${state.liveData?.profile?.user?.id || ''}`;
@@ -366,7 +371,7 @@ function askCard() {
   const a = state.ask;
   if (a.consent === 'unknown') queueMicrotask(() => loadAskConsent());
   if (a.consent === 'unavailable') return '';
-  return `<section class="card ask-card" id="ask-card" aria-labelledby="ask-label">
+  return `<section class="card ask-card" id="ask-card" aria-labelledby="ask-label"${askHiddenHere(a) ? ' hidden' : ''}>
     <form class="ask-form" id="ask-form" novalidate ${askOn(a) ? '' : 'hidden'}><label id="ask-label" class="overline" for="ask-input">Ask about your money</label>
     <p class="ask-note" id="ask-note">Claude AI writes these answers from your records. They can be incomplete, wrong or out of date, so check them before relying on them. For information only, not financial advice. Ask one question at a time.</p>
     <div class="ask-row"><input id="ask-input" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" spellcheck="false" aria-describedby="ask-note" placeholder="How much did we spend eating out in October?" value="${esc(a.draft)}" ${a.busy ? 'readonly' : ''} ${a.capped || a.off ? 'disabled' : ''}><button class="button primary" type="submit" ${askLocked(a) ? 'disabled' : ''}>${a.busy ? 'Asking…' : 'Ask'}</button></div></form>
@@ -402,6 +407,7 @@ function redrawAsk() {
   const card = document.querySelector('#ask-card');
   if (!card || state.route !== 'home') return;
   if (!askAvailable() || state.ask.consent === 'unavailable') { card.remove(); return; }
+  card.hidden = askHiddenHere(state.ask);
   refreshAskLimit();
   const a = state.ask, form = card.querySelector('#ask-form'), input = card.querySelector('#ask-input'), button = card.querySelector('#ask-form button[type="submit"]');
   form.hidden = !askOn(a);
@@ -427,7 +433,7 @@ function applyConsent(a, result) {
   let consent = consentState(result);
   if (consent === 'needed' && notNow()) consent = 'off';
   const revision = consent === 'on' ? result.revision || '' : '';
-  Object.assign(a, { consent, available: result.available, roster: result.roster, decision: result.decision, revision, savedOn: result.savedOn === true });
+  Object.assign(a, { consent, checked: true, available: result.available, roster: result.roster, decision: result.decision, revision, savedOn: result.savedOn === true });
   // What was typed or shown under the household's earlier choices goes, as
   // turning it off here does: when anyone's choice changed (even off and on
   // again between two checks), when it stopped being on for everyone, or when
@@ -451,8 +457,8 @@ async function loadAskConsent({ quiet = false } = {}) {
   } catch (error) {
     if (state.liveData !== data || a.seq !== seq || error.code === 'SESSION_CHANGED') return;
     // Unknown is never shown as off: the server may still have it on.
-    if (error.code === 'AI_QUESTIONS_OFF') Object.assign(a, { consent: 'unavailable' });
-    else Object.assign(a, { consent: 'error', error: liveMessage(error) });
+    if (error.code === 'AI_QUESTIONS_OFF') Object.assign(a, { consent: 'unavailable', checked: true });
+    else Object.assign(a, { consent: 'error', checked: true, error: liveMessage(error) });
   } finally {
     if (state.liveData === data && a.seq === seq) redrawAsk();
   }

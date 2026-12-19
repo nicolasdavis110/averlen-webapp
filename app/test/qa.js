@@ -22,12 +22,13 @@ const auth = fakeAuth(), server = fakeServer(data);
 // only Settings offers turning off;
 // ?ask=offon: the partner turns it off and on again just before the first
 // question arrives, so the page's approval revision is out of date;
+// ?ask=pilot: this household isn't in the server's pilot (no card, no Settings row);
 // ?ask=slow gives time to press Turn off while a question is being answered.
 const askMode = new URLSearchParams(location.search).get('ask');
 // ?ask=empty: a household with no transactions still gets the question card.
 if (askMode === 'empty') data.payload.changes.transactions.length = 0;
-let consented = !['consent', 'oldyes'].includes(askMode);
-let savedOn = askMode !== 'consent';
+let consented = !['consent', 'oldyes', 'pilot'].includes(askMode);
+let savedOn = !['consent', 'pilot'].includes(askMode);
 let partnerOn = askMode !== 'partner';
 let decision = 1, stopOnce = askMode === 'changed', revisionNumber = 1, flipOnce = askMode === 'offon';
 const household_id = data.profile.household.id;
@@ -39,7 +40,7 @@ data.askConsent = async (request) => {
   if (['error', 'rollback-error'].includes(askMode) && !request) return { status: 502, body: { code: 'QUESTION_FAILED' } };
   if (request?.agreed && request.decision !== `d${decision}`) return { status: 409, body: { code: 'AI_DECISION_CHANGED' } };
   if (request) { consented = request.agreed === true; savedOn = consented; decision += 1; revisionNumber += 1; }
-  return { status: 200, body: { agreed: consented, household_ready: consented && partnerOn, saved_on: savedOn, available: true, roster: 'initial', decision: `d${decision}`, revision: revision(), notice_version: 'ai-questions-v2', household_id } };
+  return { status: 200, body: { agreed: consented, household_ready: consented && partnerOn, saved_on: savedOn, available: askMode !== 'pilot', roster: 'initial', decision: `d${decision}`, revision: revision(), notice_version: 'ai-questions-v2', household_id } };
 };
 data.ask = async ({ question, revision: pageRevision }) => {
   await new Promise(resolve => setTimeout(resolve, askMode === 'slow' ? 4000 : 700));

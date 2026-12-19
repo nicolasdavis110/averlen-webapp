@@ -313,9 +313,17 @@ test('every question bar code has its own message', () => {
     assert.notEqual(safeMessage({ code, status: 400 }), 'Could not finish this request. Please try again.', code);
   }
 });
-test('the question bar ships switched off', async () => {
+test('the question bar is on here, and hidden where the server does not offer it', async () => {
   const { configuration } = await import('../config.js');
-  assert.equal(configuration.questionsEnabled, false);
+  assert.equal(configuration.questionsEnabled, true);
+  // The server decides who gets it. A household outside its pilot list must see
+  // no card and no Settings row unless there's a saved yes to turn off.
+  const { readFile } = await import('node:fs/promises');
+  const app = await readFile(new URL('../../preview/app.js', import.meta.url), 'utf8');
+  assert.match(app, /const askHiddenHere = a => !a\.checked \|\| \(a\.consent !== 'error' && !a\.available && !a\.savedOn && !askAgreed\(a\)/);
+  assert.match(app, /aria-labelledby="ask-label"\$\{askHiddenHere\(a\) \? ' hidden' : ''\}/);
+  assert.match(app, /card\.hidden = askHiddenHere\(state\.ask\);/);
+  assert.match(app, /\(liveConfiguration\?\.questionsEnabled && state\.ask\.available\) \|\| state\.ask\.savedOn/);
 });
 
 test('a question can be cancelled at once, and its reply is never used', async () => {

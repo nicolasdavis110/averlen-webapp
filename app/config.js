@@ -6,9 +6,10 @@ export const configuration = {
   appleEnabled: true,
   backendUrl: 'https://candor-plaid-server-production.up.railway.app',
   allowedOrigins: ['https://app.averlen.app'],
-  // Question bar. Stays off until the server release, migration 042 and the
-  // server's AI_QUESTIONS_ENABLED flag are all live, then the privacy policy.
-  questionsEnabled: false,
+  // Question bar. The server decides who gets it (AI_QUESTIONS_ENABLED and the
+  // AI_QUESTIONS_HOUSEHOLDS pilot list); households it isn't offered to see no
+  // card. Set false to hide it here (a saved yes can still be turned off).
+  questionsEnabled: true,
   firebase: {
     apiKey: 'AIzaSyB3Y7v3VJ0IjQPKzhMItKb7dQ2SGyYJcuI',
     projectId: 'candor-85672',
