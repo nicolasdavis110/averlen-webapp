@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=f40088241e';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=f40088241e';
+import { createIdleGuard } from './idle.js?v=515b62d7ff';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=515b62d7ff';
 
 // When the question allowance starts again, as the server reports it: an ISO
 // time within the next ~32 days, or '' if missing or implausible.
@@ -37,6 +37,7 @@ export function safeMessage(error) {
     INVALID_QUESTION: 'Ask a question of up to 300 characters.',
     MONTHLY_QUESTION_LIMIT: 'You’ve used this month’s questions. They’ll be back on the 1st.',
     QUESTION_IN_PROGRESS: 'Another question is still being answered. Try again in a moment.',
+    QUESTION_CANCELLED: 'That question was stopped.',
     ASK_RATE_LIMITED: 'Too many questions at once. Try again in a moment.',
     QUESTION_FAILED: 'Sorry, that question couldn’t be answered right now. Please try again.',
     AI_CONSENT_REQUIRED: 'Turn on AI questions first.',
@@ -70,13 +71,15 @@ export function cleanQuestion(value) {
 const consentResult = result => ({
   agreed: result.agreed === true, householdReady: result.household_ready === true, savedOn: result.saved_on === true, available: result.available === true,
   roster: typeof result.roster === 'string' ? result.roster : '', decision: typeof result.decision === 'string' ? result.decision : '',
+  // Changes whenever anyone's choice or the members change; '' unless on.
+  revision: typeof result.revision === 'string' ? result.revision : '',
   noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '',
 });
 
 export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, onState, activity, timeoutMs = 20000, askTimeoutMs = 60000 }) {
   if (!/^https:\/\/[^/]+\/?$/.test(baseUrl)) throw new ConnectionError('INVALID_BACKEND');
   let generation = 0, controller = new AbortController(), current = null, snapshot = null, busy = false;
-  let locked = false, signingIn = false, suspended = false, signingOut = null, asking = false;
+  let locked = false, signingIn = false, suspended = false, signingOut = null, asking = false, askStop = null;
   const idle = activity && createIdleGuard({ ...activity, onExpire() {
     // Clear the view and abort requests synchronously, even if Firebase fails.
     void signOut().catch(() => {});
@@ -126,12 +129,15 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       throw error;
     }
   }
-  async function request(path, { method = 'GET', context = capture(), fresh = false, body: payload, timeout = timeoutMs } = {}) {
+  // cancel: stops this one request (the question bar's Turn off).
+  async function request(path, { method = 'GET', context = capture(), fresh = false, body: payload, timeout = timeoutMs, cancel = null } = {}) {
     assertCurrent(context);
     const token = await auth.token(context.user, fresh); assertCurrent(context);
+    if (cancel?.aborted) throw new ConnectionError('QUESTION_CANCELLED');
     let response;
     const deadline = new AbortController(), timer = setTimeout(() => deadline.abort(), timeout);
     const abort = () => deadline.abort(); context.signal.addEventListener('abort', abort, { once: true });
+    cancel?.addEventListener('abort', abort, { once: true });
     try {
       response = await fetchImpl(`${baseUrl.replace(/\/$/, '')}${path}`, {
         method, headers: { Authorization: `Bearer ${token}`, 'X-App-Version': 'web-0.1', 'X-Device-Platform': 'web', ...(payload ? { 'Content-Type': 'application/json' } : {}) },
@@ -155,9 +161,10 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       return body;
     } catch (error) {
       assertCurrent(context);
+      if (cancel?.aborted) throw new ConnectionError('QUESTION_CANCELLED');
       if (error instanceof ConnectionError) throw error;
       throw new ConnectionError('NETWORK');
-    } finally { clearTimeout(timer); context.signal.removeEventListener('abort', abort); }
+    } finally { clearTimeout(timer); context.signal.removeEventListener('abort', abort); cancel?.removeEventListener('abort', abort); }
   }
   async function load(user, fresh = false) {
     if (suspended || user?.uid !== auth.currentUser()?.uid) return;
@@ -256,9 +263,13 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
     // Ask the question bar. Nothing is stored in the browser: the caller keeps
     // the question and answer in page memory only. The server checks the plan,
     // the household's monthly allowance and what each member may see.
-    // The question goes only with the household this page shows; if the
-    // account has moved since, the server refuses it.
-    async ask(question) {
+    // The question goes only with the household this page shows, and with the
+    // approval revision the page last read; if the account has moved or anyone's
+    // choice changed since, the server refuses it before reading or sending.
+    // A failure says whether the question may have reached Anthropic
+    // (mayHaveSent): the server's word when it answered, and yes when no
+    // answer came back (a lost reply, a timeout, or Turn off cancelling it).
+    async ask(question, { revision = '' } = {}) {
       if (asking) throw new ConnectionError('QUESTION_IN_PROGRESS');
       if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
       const householdId = snapshot.householdId;
@@ -267,25 +278,30 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       let timeZone = null;
       try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { /* server uses UTC */ }
       asking = true;
+      const stop = askStop = new AbortController();
       try {
         let result;
-        try { result = await request('/api/ask', { method: 'POST', body: { question: text, household_id: householdId, ...(timeZone ? { time_zone: timeZone } : {}) }, timeout: askTimeoutMs }); }
+        try { result = await request('/api/ask', { method: 'POST', body: { question: text, household_id: householdId, revision: typeof revision === 'string' ? revision : '', ...(timeZone ? { time_zone: timeZone } : {}) }, timeout: askTimeoutMs, cancel: stop.signal }); }
         catch (error) {
           // A server without the question bar has no such route and answers a
           // bare 404: that isn't an account problem. Averlen's own 404 (account
           // or household not found) keeps its meaning.
           if (error.status === 404 && !error.fromAverlen) throw new ConnectionError('AI_QUESTIONS_OFF', 404);
+          if (error.mayHaveSent === undefined && error.code !== 'SESSION_CHANGED') error.mayHaveSent = !error.fromAverlen;
           throw error;
         }
         const answer = typeof result.answer === 'string' ? result.answer.trim() : '';
-        if (!answer) throw new ConnectionError('QUESTION_FAILED');
+        if (!answer) throw Object.assign(new ConnectionError('QUESTION_FAILED'), { mayHaveSent: true });
         // Warnings the server adds (incomplete balances) are kept apart, so a
         // long answer can't push them off the end.
         const warnings = (Array.isArray(result.notices) ? result.notices : [])
           .filter(text => typeof text === 'string' && text.trim()).slice(0, 3).map(text => text.trim().slice(0, 300));
         return { answer: answer.slice(0, 4000), warnings, capReached: result.cap_reached === true, resetsAt: resetTime(result.resets_at) };
-      } finally { asking = false; }
+      } finally { asking = false; if (askStop === stop) askStop = null; }
     },
+    // Stops the question being asked, at once: its reply, if one comes, is
+    // never used. (The server stops it too when the request goes away.)
+    cancelAsk() { askStop?.abort(); },
     // Whether this person has turned AI questions on in this household, and
     // whether everyone in it has (questions work only then). Asked before any
     // question is typed, so no question text is sent until they agree.
@@ -298,11 +314,13 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       return consentResult(result);
     },
     // Turns AI questions on (for the notice version the page showed, the
-    // household members and the choice it read) or off.
+    // household members and the choice it read) or off. Turning off works even
+    // when the records didn't load: the server then turns it off in the
+    // account's current household.
     async setAskConsent(agreed, noticeVersion = '', roster = '', decision = '') {
-      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      if (!snapshot && agreed === true) throw new ConnectionError('SESSION_CHANGED');
       const result = await askRequest('/api/ask/consent', { method: 'POST', body: {
-        agreed: agreed === true, household_id: snapshot.householdId, ...(agreed === true ? { notice_version: noticeVersion, roster, decision } : {}),
+        agreed: agreed === true, ...(snapshot ? { household_id: snapshot.householdId } : {}), ...(agreed === true ? { notice_version: noticeVersion, roster, decision } : {}),
       } });
       return consentResult(result);
     },

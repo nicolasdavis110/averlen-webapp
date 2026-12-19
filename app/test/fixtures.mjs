@@ -62,7 +62,12 @@ export function fakeServer(data = fixture()) {
       return new Response(JSON.stringify(reply.body), { status: reply.status });
     }
     else if (path === '/api/ask' && options.method === 'POST') {
-      const reply = data.ask ? await data.ask(JSON.parse(options.body)) : { status: 200, body: { answer: 'You spent $130.00 on groceries in October.', cap_reached: false } };
+      // Like a real fetch, a cancelled request rejects at once.
+      const cancelled = new Promise((_, reject) => {
+        const stop = () => reject(new DOMException('The request was cancelled.', 'AbortError'));
+        if (options.signal?.aborted) stop(); else options.signal?.addEventListener('abort', stop, { once: true });
+      });
+      const reply = await Promise.race([data.ask ? data.ask(JSON.parse(options.body)) : { status: 200, body: { answer: 'You spent $130.00 on groceries in October.', cap_reached: false } }, cancelled]);
       return new Response(JSON.stringify(reply.body), { status: reply.status });
     }
     else throw new Error('Unexpected test request');

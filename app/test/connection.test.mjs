@@ -192,7 +192,10 @@ test('question bar posts the cleaned question and time zone and returns the answ
   assert.equal(sent.cache, 'no-store'); assert.equal(sent.credentials, 'omit');
   assert.equal(sent.body.question, 'How much on groceries?');
   assert.equal(sent.body.time_zone, Intl.DateTimeFormat().resolvedOptions().timeZone);
-  assert.deepEqual(Object.keys(sent.body).sort(), ['household_id', 'question', 'time_zone']);
+  assert.deepEqual(Object.keys(sent.body).sort(), ['household_id', 'question', 'revision', 'time_zone']);
+  assert.equal(sent.body.revision, '', 'no revision given, none sent');
+  await connection.ask('Again?', { revision: 'r-123' });
+  assert.equal(server.requests.at(-1).body.revision, 'r-123');
   assert.equal(sent.body.household_id, fixture().profile.household.id);
   connection.dispose();
 });
@@ -232,7 +235,7 @@ test('the AI choice is read and saved separately, before any question text is se
   const data = fixture(), choices = [];
   data.askConsent = request => { if (request) choices.push(request); return { status: 200, body: { agreed: request ? request.agreed : false, household_ready: false, available: true, saved_on: request ? request.agreed : false, roster: 'initial', decision: request ? 'd2' : 'd1', notice_version: 'ai-questions-v2', household_id: data.profile.household.id } }; };
   const { server, connection } = await setup(data);
-  const reply = (agreed, decision) => ({ agreed, householdReady: false, savedOn: agreed, available: true, roster: 'initial', decision, noticeVersion: 'ai-questions-v2' });
+  const reply = (agreed, decision) => ({ agreed, householdReady: false, savedOn: agreed, available: true, roster: 'initial', decision, revision: '', noticeVersion: 'ai-questions-v2' });
   assert.deepEqual(await connection.askConsent(), reply(false, 'd1'));
   // On for this person, but the partner hasn't turned it on yet. Turning on
   // carries the notice version shown, the household members and the choice read.
@@ -313,4 +316,49 @@ test('every question bar code has its own message', () => {
 test('the question bar ships switched off', async () => {
   const { configuration } = await import('../config.js');
   assert.equal(configuration.questionsEnabled, false);
+});
+
+test('a question can be cancelled at once, and its reply is never used', async () => {
+  const data = fixture();
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  data.ask = async () => { await gate; return { status: 200, body: { answer: 'Too late.', cap_reached: false } }; };
+  const { connection } = await setup(data);
+  const pending = connection.ask('Still there?');
+  await delay();
+  connection.cancelAsk();
+  await assert.rejects(pending, error => error.code === 'QUESTION_CANCELLED' && error.mayHaveSent === true);
+  release();
+  data.ask = () => ({ status: 200, body: { answer: 'Next one.', cap_reached: false } });
+  assert.equal((await connection.ask('Next?')).answer, 'Next one.', 'the next question works');
+  connection.cancelAsk();
+  connection.dispose();
+});
+test('a failed question says whether it may have reached Anthropic', async () => {
+  const data = fixture();
+  const replies = [() => ({ status: 502, body: { code: 'QUESTION_FAILED', may_have_sent: true } }),
+    () => ({ status: 502, body: { code: 'QUESTION_FAILED', may_have_sent: false } }),
+    () => ({ status: 409, body: { code: 'HOUSEHOLD_CHANGED', may_have_sent: true } }),
+    () => ({ status: 429, body: { code: 'QUESTION_IN_PROGRESS' } }),
+    () => ({ status: 502, body: '<html>proxy</html>' }),
+    () => { throw new TypeError('network down'); },
+    () => ({ status: 200, body: { answer: ' ', cap_reached: false } })];
+  data.ask = () => replies.shift()();
+  const { connection } = await setup(data);
+  const sent = async () => { try { await connection.ask('How much?'); } catch (error) { return error.mayHaveSent; } assert.fail('expected a failure'); };
+  assert.deepEqual([await sent(), await sent(), await sent(), await sent(), await sent(), await sent(), await sent()],
+    [true, false, true, false, true, true, true], 'the server\'s word when it answered; may have when no Averlen answer came back');
+  connection.dispose();
+});
+test('turning off works even when the records could not be loaded', async () => {
+  const data = fixture(), choices = [];
+  data.askConsent = request => { if (request) choices.push(request); return { status: 200, body: { agreed: false, household_ready: false, available: true, roster: 'initial', decision: 'd2', notice_version: 'ai-questions-v2', household_id: data.profile.household.id } }; };
+  const auth = fakeAuth(), server = fakeServer(data), events = [];
+  const fetchImpl = (url, options) => new URL(url).pathname === '/api/sync/pull' ? Promise.resolve(new Response('{}', { status: 401 })) : server.fetchImpl(url, options);
+  const connection = createConnection({ auth, baseUrl: 'https://backend.example', deviceId: async () => '00000000-0000-4000-8000-000000000001', onState: event => events.push(event), fetchImpl });
+  auth.switchUser('firebase-test'); await until(() => events.at(-1)?.phase === 'error');
+  assert.equal((await connection.setAskConsent(false)).agreed, false);
+  assert.deepEqual(choices, [{ agreed: false }], 'no household is named: the server uses the account\'s current one');
+  await assert.rejects(connection.setAskConsent(true, 'ai-questions-v2', 'initial', 'd2'), { code: 'SESSION_CHANGED' });
+  assert.equal(choices.length, 1, 'turning on still needs the loaded household');
+  connection.dispose();
 });
