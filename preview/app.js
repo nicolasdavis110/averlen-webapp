@@ -1,8 +1,8 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=d60bc5c28b';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=d60bc5c28b';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=d60bc5c28b';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=d60bc5c28b';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=d60bc5c28b';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=ce2a723dd6';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=ce2a723dd6';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=ce2a723dd6';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=ce2a723dd6';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=ce2a723dd6';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -375,7 +375,7 @@ function askCard() {
   if (a.consent === 'unavailable') return '';
   return `<section class="card ask-card" id="ask-card" aria-labelledby="ask-label"${askHiddenHere(a) ? ' hidden' : ''}>
     <form class="ask-form" id="ask-form" novalidate ${askOn(a) ? '' : 'hidden'}><label id="ask-label" class="overline" for="ask-input">Ask about your money</label>
-    <p class="ask-note" id="ask-note">Claude AI writes these answers from your records. They can be incomplete, wrong or out of date, so check them before relying on them. For information only, not financial advice. Ask one question at a time.</p>
+    <p class="ask-note" id="ask-note">Claude AI writes these answers, and Averlen fills in the figures from your records. They can be incomplete, wrong or out of date, so check them before relying on them. For information only, not financial advice. Ask one question at a time.</p>
     <div class="ask-row"><input id="ask-input" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" spellcheck="false" aria-describedby="ask-note" placeholder="How much did we spend eating out in October?" value="${esc(a.draft)}" ${a.busy ? 'readonly' : ''} ${a.capped || a.off ? 'disabled' : ''}><button class="button primary" type="submit" ${askLocked(a) ? 'disabled' : ''}>${a.busy ? 'Asking…' : 'Ask'}</button></div></form>
     <div class="ask-examples" id="ask-examples" aria-label="Example questions. Choosing one asks it straight away.">${askExamplesHtml(a)}</div>
     <div class="ask-status" id="ask-status" role="status" aria-live="polite">${askStatusHtml(a)}</div>

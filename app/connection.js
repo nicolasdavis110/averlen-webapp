@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=d60bc5c28b';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=d60bc5c28b';
+import { createIdleGuard } from './idle.js?v=ce2a723dd6';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=ce2a723dd6';
 
 // When the question allowance starts again, as the server reports it: an ISO
 // time within the next ~32 days, or '' if missing or implausible.
