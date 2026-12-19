@@ -17,7 +17,7 @@ planning = (preview / 'planning.js').read_text().replace('export const ', 'const
 app = re.sub(r'^import .*;\n', '', (preview / 'app.js').read_text(), flags=re.M)
 app = app.replace('export function ', 'function ')
 logo = 'data:image/svg+xml;base64,' + base64.b64encode((site / 'averlen-mark.svg').read_bytes()).decode()
-script = ('\n' + '\n'.join([demo, model, planning, app]) + '\n').replace('../averlen-mark.svg', logo)
+script = ('\n' + '\n'.join([demo, model, planning, app]) + '\n')
 digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
 html = (preview / 'index.html').read_text()
 # Local URLs carry ?v= release stamps (scripts/stamp-version.mjs).
@@ -25,5 +25,7 @@ html = re.sub(r'<link rel="stylesheet" href="\./styles\.css(\?v=[\da-f]*)?">', l
 html = re.sub(r'<script type="module" src="\./app\.js(\?v=[\da-f]*)?"></script>', lambda _: '<script type="module">' + script + '</script>', html)
 html = html.replace("script-src 'self'", f"script-src 'sha256-{digest}'")
 html = html.replace('../averlen-mark.svg', logo)
+flat = 'data:image/svg+xml;base64,' + base64.b64encode((site / 'averlen-flat.svg').read_bytes()).decode()
+html = html.replace('../averlen-flat.svg', flat)
 (site.parent / 'AVERLEN_WEB_PREVIEW.html').write_text(html)
 print('Built standalone AVERLEN_WEB_PREVIEW.html.')
