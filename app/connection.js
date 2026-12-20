@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=bfa6a2bd67';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=bfa6a2bd67';
+import { createIdleGuard } from './idle.js?v=f879aa98ea';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=f879aa98ea';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -297,19 +297,21 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
     // A failure says whether the question may have reached Anthropic
     // (mayHaveSent): the server's word when it answered, and yes when no
     // answer came back (a lost reply, a timeout, or Turn off cancelling it).
-    async ask(question, { revision = '' } = {}) {
+    async ask(question, { revision = '', previous = '' } = {}) {
       if (asking) throw new ConnectionError('QUESTION_IN_PROGRESS');
       if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
       const householdId = snapshot.householdId;
       const text = cleanQuestion(question);
       if (!text) throw new ConnectionError('INVALID_QUESTION');
+      // The page's last question, for a follow-up; left out if unusable.
+      const before = cleanQuestion(previous);
       let timeZone = null;
       try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { /* server uses UTC */ }
       asking = true;
       const stop = askStop = new AbortController();
       try {
         let result;
-        try { result = await request('/api/ask', { method: 'POST', body: { question: text, household_id: householdId, revision: typeof revision === 'string' ? revision : '', ...(timeZone ? { time_zone: timeZone } : {}) }, timeout: askTimeoutMs, cancel: stop.signal }); }
+        try { result = await request('/api/ask', { method: 'POST', body: { question: text, household_id: householdId, revision: typeof revision === 'string' ? revision : '', ...(before && before !== text ? { previous_question: before } : {}), ...(timeZone ? { time_zone: timeZone } : {}) }, timeout: askTimeoutMs, cancel: stop.signal }); }
         catch (error) {
           // A server without the question bar has no such route and answers a
           // bare 404: that isn't an account problem. Averlen's own 404 (account

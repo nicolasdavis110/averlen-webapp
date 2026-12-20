@@ -42,7 +42,9 @@ data.askConsent = async (request) => {
   if (request) { consented = request.agreed === true; savedOn = consented; decision += 1; revisionNumber += 1; }
   return { status: 200, body: { agreed: consented, household_ready: consented && partnerOn, saved_on: savedOn, available: askMode !== 'pilot', roster: 'initial', decision: `d${decision}`, revision: revision(), notice_version: 'ai-questions-v2', household_id } };
 };
-data.ask = async ({ question, revision: pageRevision }) => {
+data.ask = async ({ question, revision: pageRevision, previous_question: previous = null }) => {
+  // What each question sent, for checking follow-ups by hand: __qaAsks in the console.
+  (globalThis.__qaAsks ??= []).push({ question, previous });
   await new Promise(resolve => setTimeout(resolve, askMode === 'slow' ? 4000 : 700));
   if (!consented) return { status: 428, body: { code: 'AI_CONSENT_REQUIRED' } };
   if (!partnerOn) return { status: 428, body: { code: 'AI_PARTNER_CONSENT_REQUIRED' } };

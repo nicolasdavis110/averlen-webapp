@@ -196,6 +196,14 @@ test('question bar posts the cleaned question and time zone and returns the answ
   assert.equal(sent.body.revision, '', 'no revision given, none sent');
   await connection.ask('Again?', { revision: 'r-123' });
   assert.equal(server.requests.at(-1).body.revision, 'r-123');
+  // A follow-up carries the page's earlier question, cleaned; an empty, too
+  // long or identical one is left out.
+  await connection.ask('And September?', { previous: '  Groceries\nin October? ' });
+  assert.equal(server.requests.at(-1).body.previous_question, 'Groceries in October?');
+  for (const previous of ['', 'x'.repeat(301), 'And September?', null]) {
+    await connection.ask('And September?', { previous });
+    assert.equal('previous_question' in server.requests.at(-1).body, false);
+  }
   assert.equal(sent.body.household_id, fixture().profile.household.id);
   connection.dispose();
 });

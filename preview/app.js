@@ -1,8 +1,8 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=bfa6a2bd67';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=bfa6a2bd67';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=bfa6a2bd67';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=bfa6a2bd67';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=bfa6a2bd67';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=f879aa98ea';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=f879aa98ea';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=f879aa98ea';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=f879aa98ea';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=f879aa98ea';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -105,7 +105,7 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // off still works while busy). revision: the household's approval the page
 // last read, sent with each question. stopped: what happened to a question
 // that was stopped, kept on screen until the next question or turning on.
-const freshAsk = () => ({ draft: '', question: '', answer: '', laid: null, warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', checked: false, available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
+const freshAsk = () => ({ draft: '', question: '', answer: '', laid: null, previous: '', warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', checked: false, available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
 const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
@@ -401,8 +401,8 @@ function askCard() {
   if (a.consent === 'unavailable') return '';
   return `<section class="card ask-card" id="ask-card" aria-labelledby="ask-label"${askHiddenHere(a) ? ' hidden' : ''}>
     <form class="ask-form" id="ask-form" novalidate ${askOn(a) ? '' : 'hidden'}><label id="ask-label" class="overline" for="ask-input">Ask about your money</label>
-    <p class="ask-note" id="ask-note">Claude AI writes these answers, and Averlen fills in the figures from your records. They can be incomplete, wrong or out of date, so check them before relying on them. For information only, not financial advice. Ask one question at a time.</p>
-    <div class="ask-row"><input id="ask-input" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" spellcheck="false" aria-describedby="ask-note" placeholder="How much did we spend eating out in October?" value="${esc(a.draft)}" ${a.busy ? 'readonly' : ''} ${a.capped || a.off ? 'disabled' : ''}><button class="button primary" type="submit" ${askLocked(a) ? 'disabled' : ''}>${a.busy ? 'Asking…' : 'Ask'}</button></div></form>
+    <p class="ask-note" id="ask-note">Claude AI writes these answers, and Averlen fills in the figures from your records. They can be incomplete, wrong or out of date, so check them before relying on them. For information only, not financial advice. You can ask a follow-up: this page remembers only your last question, until you clear it or leave.</p>
+    <div class="ask-row"><input id="ask-input" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" spellcheck="false" aria-describedby="ask-note" placeholder="${askPlaceholder(a)}" value="${esc(a.draft)}" ${a.busy ? 'readonly' : ''} ${a.capped || a.off ? 'disabled' : ''}><button class="button primary" type="submit" ${askLocked(a) ? 'disabled' : ''}>${a.busy ? 'Asking…' : 'Ask'}</button></div></form>
     <div class="ask-examples" id="ask-examples" aria-label="Example questions. Choosing one asks it straight away.">${askExamplesHtml(a)}</div>
     <div class="ask-status" id="ask-status" role="status" aria-live="polite">${askStatusHtml(a)}</div>
     <div class="ask-footer" id="ask-footer">${askOffHtml(a)}</div>
@@ -424,6 +424,7 @@ function setAskHtml(element, html) {
   if (!element || element.askHtml === html) return;
   element.innerHTML = html; element.askHtml = html;
 }
+const askPlaceholder = a => (a.previous && a.answer ? 'Ask a follow-up, or anything else' : 'How much did we spend eating out in October?');
 function redrawAsk() {
   // A refresh replaces buttons; put focus back on the same one if it's still there.
   const focused = document.activeElement?.dataset?.askConsent;
@@ -440,6 +441,7 @@ function redrawAsk() {
   const a = state.ask, form = card.querySelector('#ask-form'), input = card.querySelector('#ask-input'), button = card.querySelector('#ask-form button[type="submit"]');
   form.hidden = !askOn(a);
   input.readOnly = a.busy;
+  input.placeholder = askPlaceholder(a);
   input.disabled = a.capped || a.off;
   if (input.value !== a.draft) input.value = a.draft;
   button.disabled = askLocked(a);
@@ -501,7 +503,7 @@ async function chooseAskConsent(agreed) {
     Object.assign(a, { busy: false, stopped: 'You turned off AI questions, so we stopped your question. It had already been sent, so some details may have reached Anthropic.' });
   }
   // Turning off clears what was typed and shown at once, before the save.
-  if (!agreed) Object.assign(a, { draft: '', question: '', answer: '', warnings: [] });
+  if (!agreed) Object.assign(a, { draft: '', question: '', answer: '', warnings: [], previous: '' });
   Object.assign(a, { saving: true, error: '', notice: '' });
   redrawAsk();
   try {
@@ -537,18 +539,20 @@ async function submitQuestion() {
   Object.assign(a, { busy: true, question, answer: '', warnings: [], error: '', notice: '', stopped: '' });
   redrawAsk();
   try {
-    const result = await connection.ask(question, { revision: a.revision });
+    // The last answered question goes along, so a follow-up can be understood.
+    // Only this page holds it: Clear, a reload or leaving forgets it.
+    const result = await connection.ask(question, { revision: a.revision, previous: a.previous });
     // Signed out, switched account, reloaded or turned off meanwhile: drop the answer.
     if (!current()) return;
     // Warnings (incomplete balances) come separately, so they always show.
-    Object.assign(a, { answer: result.answer, laid: result.blocks ? { answer: result.answer, blocks: result.blocks } : null, warnings: result.warnings, draft: '' });
+    Object.assign(a, { answer: result.answer, laid: result.blocks ? { answer: result.answer, blocks: result.blocks } : null, warnings: result.warnings, draft: '', previous: question });
     if (result.capReached) { lockUntil(result.resetsAt); a.notice = `That was the last question for this month. Questions come back ${allowanceText(a.resetsAt)}.`; }
   } catch (error) {
     if (!current() || error.code === 'SESSION_CHANGED') return;
     // Choices changed somewhere else: the question, what was typed and the
     // last answer all go, and the page reads the choices again before anything
     // more can be asked. The note says whether anything reached Anthropic.
-    const stop = text => Object.assign(a, { draft: '', question: '', answer: '', warnings: [], revision: '', stopped: text });
+    const stop = text => Object.assign(a, { draft: '', question: '', answer: '', warnings: [], revision: '', previous: '', stopped: text });
     if (error.code === 'AI_CONSENT_REQUIRED') { stop('That question wasn’t sent to Anthropic, because AI questions aren’t on for you any more.'); a.consent = 'unknown'; return; }
     if (error.code === 'AI_PARTNER_CONSENT_REQUIRED') { stop('That question wasn’t sent to Anthropic, because not everyone in your household has AI questions on.'); a.consent = 'waiting'; return; }
     if (error.code === 'AI_SHARING_CHANGED') {
@@ -1250,7 +1254,7 @@ document.addEventListener('click', event => {
     return;
   }
   if (event.target.closest('[data-ask-clear]')) {
-    Object.assign(state.ask, { question: '', answer: '', warnings: [], error: '', stopped: '', focus: 'input' });
+    Object.assign(state.ask, { question: '', answer: '', warnings: [], error: '', stopped: '', previous: '', focus: 'input' });
     redrawAsk(); return;
   }
   const askExample = event.target.closest('[data-ask-example]');
