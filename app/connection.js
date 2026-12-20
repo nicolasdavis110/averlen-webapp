@@ -1,5 +1,33 @@
-import { createIdleGuard } from './idle.js?v=2c01403238';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=2c01403238';
+import { createIdleGuard } from './idle.js?v=bfa6a2bd67';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=bfa6a2bd67';
+
+// The answer as lines the page lays out (sentences, list headings, rows and
+// notes), when the server sends them; anything unexpected and the plain text
+// is shown instead. Every value is text, shown escaped.
+const LINE_KINDS = new Set(['p', 'head', 'row', 'note']);
+const lineText = (value, most = 400) => (typeof value === 'string' ? value.trim().slice(0, most) : '');
+export function answerBlocks(blocks) {
+  if (!Array.isArray(blocks) || blocks.length === 0 || blocks.length > 6) return null;
+  const clean = [];
+  for (const block of blocks) {
+    if (!Array.isArray(block) || block.length === 0 || block.length > 40) return null;
+    const lines = [];
+    for (const line of block) {
+      if (!line || typeof line !== 'object' || !LINE_KINDS.has(line.t)) return null;
+      if (line.t === 'row') {
+        const name = lineText(line.name, 80), value = lineText(line.value, 80);
+        if (!name || !value) return null;
+        lines.push({ t: 'row', name, quoted: line.quoted === true, value, detail: lineText(line.detail, 160) });
+      } else {
+        const text = lineText(line.text, 700);
+        if (!text) return null;
+        lines.push({ t: line.t, text });
+      }
+    }
+    clean.push(lines);
+  }
+  return clean;
+}
 
 // When the question allowance starts again, as the server reports it: an ISO
 // time within the next ~32 days, or '' if missing or implausible.
@@ -296,7 +324,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         // long answer can't push them off the end.
         const warnings = (Array.isArray(result.notices) ? result.notices : [])
           .filter(text => typeof text === 'string' && text.trim()).slice(0, 3).map(text => text.trim().slice(0, 300));
-        return { answer: answer.slice(0, 4000), warnings, capReached: result.cap_reached === true, resetsAt: resetTime(result.resets_at) };
+        return { answer: answer.slice(0, 4000), blocks: answerBlocks(result.blocks), warnings, capReached: result.cap_reached === true, resetsAt: resetTime(result.resets_at) };
       } finally { asking = false; if (askStop === stop) askStop = null; }
     },
     // Stops the question being asked, at once: its reply, if one comes, is

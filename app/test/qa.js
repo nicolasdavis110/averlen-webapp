@@ -51,7 +51,18 @@ data.ask = async ({ question, revision: pageRevision }) => {
   if (askMode === 'off') return { status: 503, body: { code: 'AI_QUESTIONS_OFF' } };
   if (askMode === 'fail') return { status: 502, body: { code: 'QUESTION_FAILED' } };
   if (stopOnce) { stopOnce = false; return { status: 428, body: { code: 'AI_SHARING_CHANGED', may_have_sent: true } }; }
-  return { status: 200, body: { answer: `Synthetic answer to “${question}”: you spent $130.00 on groceries in October, across 3 purchases.`, notices: askMode === 'partial' ? ['Some balances were unavailable. This retirement estimate may be incomplete, so we can’t assess your status.'] : [], cap_reached: askMode === 'cap', resets_at: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString() } };
+  // Laid-out lines like the server's: "retire" gives the retirement estimate,
+  // "biggest" a list; ?ask=plain sends the plain text only.
+  const blocks = /retire/i.test(question) ? [[{ t: 'p', text: 'Averlen’s estimate: Off Track. Your plan reaches $2,579,000 by your age 58, when you’ve both retired, against a goal of $2,822,000.' },
+    { t: 'p', text: 'You have about $186,000 saved for retirement today and put 10% of your salary toward it each year.' },
+    { t: 'note', text: 'In today’s dollars, assuming 5% yearly growth after inflation, IRS contribution limits, Social Security for you both from age 67 and the 4% rule. An estimate, not a guarantee or advice.' }]]
+    : /biggest/i.test(question) ? [[{ t: 'p', text: 'Your biggest category in Oct 2026 was “Housing” ($1,650.00, 60.9% of spending).' }],
+      [{ t: 'head', text: 'Your biggest categories in Oct 2026' }, { t: 'row', name: 'Housing', quoted: true, value: '$1,650.00', detail: '60.9% of spending' },
+        { t: 'row', name: 'Groceries', quoted: true, value: '$531.31', detail: '19.6% of spending' }, { t: 'row', name: 'Dining <em>out</em>', quoted: true, value: '$212.40', detail: '7.8% of spending' },
+        { t: 'p', text: 'Total spending in Oct 2026 was $2,707.63.' }, { t: 'note', text: '2 of these records are hidden from Trends, so Trends shows $2,500.00.' }]]
+    : [[{ t: 'p', text: `Synthetic answer to “${question}”: you spent $130.00 on groceries in October, across 3 purchases.` }]];
+  const plain = blocks.map(block => block.map(line => line.t === 'row' ? `“${line.name}”: ${line.value}, ${line.detail}` : line.t === 'head' ? `${line.text}:` : line.text).join('\n')).join('\n\n');
+  return { status: 200, body: { answer: plain, ...(askMode === 'plain' ? {} : { blocks }), notices: askMode === 'partial' ? ['Some balances were unavailable. This retirement estimate may be incomplete, so we can’t assess your status.'] : [], cap_reached: askMode === 'cap', resets_at: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString() } };
 };
 attachLiveConnection({ enabled: true, appleEnabled: true, questionsEnabled: !['rollback', 'rollback-error'].includes(askMode) }, onState => createConnection({
   auth, baseUrl: 'https://backend.example', fetchImpl: server.fetchImpl, deviceId: async () => 'local-qa',

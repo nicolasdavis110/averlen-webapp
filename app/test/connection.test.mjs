@@ -186,7 +186,7 @@ test('question bar posts the cleaned question and time zone and returns the answ
   const { server, connection } = await setup();
   assert.ok(!server.requests.some(row => row.path === '/api/ask'), 'loading never asks a question');
   const result = await connection.ask('  How much\non groceries?\t ');
-  assert.deepEqual(result, { answer: 'You spent $130.00 on groceries in October.', warnings: [], capReached: false, resetsAt: '' });
+  assert.deepEqual(result, { answer: 'You spent $130.00 on groceries in October.', blocks: null, warnings: [], capReached: false, resetsAt: '' });
   const sent = server.requests.at(-1);
   assert.equal(sent.path, '/api/ask'); assert.equal(sent.method, 'POST');
   assert.equal(sent.cache, 'no-store'); assert.equal(sent.credentials, 'omit');
@@ -222,7 +222,7 @@ test('question bar keeps one question at a time and maps server answers', async 
   const first = connection.ask('One?');
   await assert.rejects(connection.ask('Two?'), { code: 'QUESTION_IN_PROGRESS' });
   release();
-  assert.deepEqual(await first, { answer: 'Last one.', warnings: [], capReached: true, resetsAt: '' });
+  assert.deepEqual(await first, { answer: 'Last one.', blocks: null, warnings: [], capReached: true, resetsAt: '' });
   await assert.rejects(connection.ask('Again?'), { code: 'MONTHLY_QUESTION_LIMIT', status: 429 });
   await assert.rejects(connection.ask('Old server?'), { code: 'AI_QUESTIONS_OFF' });
   // The server's own 404 means the account or household is gone, not that questions are off.
@@ -369,4 +369,14 @@ test('turning off works even when the records could not be loaded', async () => 
   await assert.rejects(connection.setAskConsent(true, 'ai-questions-v2', 'initial', 'd2'), { code: 'SESSION_CHANGED' });
   assert.equal(choices.length, 1, 'turning on still needs the loaded household');
   connection.dispose();
+});
+
+test('answer lines are kept only when every line is well formed; otherwise the plain text is shown', async () => {
+  const { answerBlocks } = await import('../connection.js');
+  const good = [[{ t: 'p', text: ' You spent $5.00. ' }, { t: 'head', text: 'Largest' }, { t: 'row', name: 'Shop', quoted: true, value: '$5.00', detail: 'Oct 3, 2026', extra: 'x' }, { t: 'note', text: 'A note.' }]];
+  assert.deepEqual(answerBlocks(good), [[{ t: 'p', text: 'You spent $5.00.' }, { t: 'head', text: 'Largest' }, { t: 'row', name: 'Shop', quoted: true, value: '$5.00', detail: 'Oct 3, 2026' }, { t: 'note', text: 'A note.' }]]);
+  for (const bad of [undefined, null, 'text', [], [[]], [[{ t: 'html', text: '<b>x</b>' }]], [[{ t: 'p', text: '' }]], [[{ t: 'row', name: 'Shop' }]], [[{ t: 'p', text: 5 }]], Array(7).fill([{ t: 'p', text: 'x' }])]) {
+    assert.equal(answerBlocks(bad), null, JSON.stringify(bad));
+  }
+  assert.equal(answerBlocks([[{ t: 'p', text: 'x'.repeat(900) }]])[0][0].text.length, 700);
 });

@@ -1,8 +1,8 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=2c01403238';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=2c01403238';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=2c01403238';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=2c01403238';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=2c01403238';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=bfa6a2bd67';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=bfa6a2bd67';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=bfa6a2bd67';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=bfa6a2bd67';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=bfa6a2bd67';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -105,7 +105,7 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // off still works while busy). revision: the household's approval the page
 // last read, sent with each question. stopped: what happened to a question
 // that was stopped, kept on screen until the next question or turning on.
-const freshAsk = () => ({ draft: '', question: '', answer: '', warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', checked: false, available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
+const freshAsk = () => ({ draft: '', question: '', answer: '', laid: null, warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', checked: false, available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
 const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
@@ -352,13 +352,39 @@ function askChoiceBody(a, where) {
   }
   return '';
 }
+// The answer laid out from the server's lines: the first sentence larger,
+// list rows with the amount on the right, notes small. The lines belong to
+// the answer they came with (a.laid.answer); any other answer, or none sent,
+// is shown as its plain text.
+function askAnswerHtml(a) {
+  const blocks = a.laid?.answer === a.answer ? a.laid.blocks : null;
+  if (!blocks) return `<p class="ask-answer">${esc(a.answer)}</p>`;
+  let lead = true;
+  const block = lines => {
+    let html = '', rows = '';
+    const flush = () => { if (rows) html += `<ul class="ask-rows">${rows}</ul>`; rows = ''; };
+    for (const line of lines) {
+      if (line.t === 'row') {
+        rows += `<li><span class="ask-row-name">${esc(line.name)}${line.detail ? `<span class="ask-row-detail">${esc(line.detail)}</span>` : ''}</span><span class="ask-row-value">${esc(line.value)}</span></li>`;
+        continue;
+      }
+      flush();
+      if (line.t === 'head') html += `<p class="ask-list-head">${esc(line.text)}</p>`;
+      else if (line.t === 'note') html += `<p class="ask-line-note">${esc(line.text)}</p>`;
+      else { html += `<p class="${lead ? 'ask-lead' : 'ask-line'}">${esc(line.text)}</p>`; lead = false; }
+    }
+    flush();
+    return `<div class="ask-block">${html}</div>`;
+  };
+  return `<div class="ask-answer ask-laid">${blocks.map(block).join('')}</div>`;
+}
 function askStatusHtml(a) {
   if (a.consent !== 'on' || a.saving) return askChoiceHtml(a, 'home');
   if (!a.available) return `${askStoppedHtml(a)}<div class="ask-off"><p>The question bar is switched off right now.</p></div>`;
   if (a.off) return `${askStoppedHtml(a)}${askErrorHtml(a)}`;
   const result = a.busy
     ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-working"><span class="spinner" aria-hidden="true"></span>Looking through your saved records…</p></div>`
-    : a.answer ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-answer">${esc(a.answer)}</p>${a.warnings.map(text => `<p class="ask-warning">${esc(text)}</p>`).join('')}</div>` : '';
+    : a.answer ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p>${askAnswerHtml(a)}${a.warnings.map(text => `<p class="ask-warning">${esc(text)}</p>`).join('')}</div>` : '';
   // Clear: done with this answer (or message). Only the page forgets it; nothing is sent.
   const clear = !a.busy && (a.answer || a.error || a.stopped) ? '<div class="ask-clear-row"><button type="button" class="ask-turn-off" data-ask-clear>Clear answer</button></div>' : '';
   return `${askStoppedHtml(a)}${result}${askErrorHtml(a)}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}${clear}`;
@@ -515,7 +541,7 @@ async function submitQuestion() {
     // Signed out, switched account, reloaded or turned off meanwhile: drop the answer.
     if (!current()) return;
     // Warnings (incomplete balances) come separately, so they always show.
-    Object.assign(a, { answer: result.answer, warnings: result.warnings, draft: '' });
+    Object.assign(a, { answer: result.answer, laid: result.blocks ? { answer: result.answer, blocks: result.blocks } : null, warnings: result.warnings, draft: '' });
     if (result.capReached) { lockUntil(result.resetsAt); a.notice = `That was the last question for this month. Questions come back ${allowanceText(a.resetsAt)}.`; }
   } catch (error) {
     if (!current() || error.code === 'SESSION_CHANGED') return;
