@@ -1,8 +1,8 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=f879aa98ea';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=f879aa98ea';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=f879aa98ea';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=f879aa98ea';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=f879aa98ea';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=1764f95511';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=1764f95511';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=1764f95511';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=1764f95511';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=1764f95511';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -22,6 +22,7 @@ const paths = {
   arrowOut: '<path d="M6 18 18 6M6 6h12v12"/>',
   settings: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1"/>',
+  ask: '<path d="M6 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-8l-5 4z"/><path d="M9.5 8a2.5 2.5 0 1 1 4 2c-1 .6-1.5 1-1.5 2m0 2.5v.1"/>',
   moon: '<path d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z"/>',
   bank: '<path d="m2 8 10-6 10 6ZM3 21h18M5 10v8M10 10v8M14 10v8M19 10v8"/>',
   spark: '<path d="m12 3 3 6 6 3-6 3-3 6-3-6-6-3 6-3Z"/>',
@@ -331,7 +332,7 @@ const askExamplesHtml = a => askOn(a) && !a.busy && !a.answer && !a.error && !as
 const askErrorHtml = a => a.error ? `<p class="ask-error">${esc(a.error)}</p>` : '';
 // Shown apart from everything else, so a later status check can't replace it.
 const askStoppedHtml = a => a.stopped ? `<p class="ask-error ask-stopped">${esc(a.stopped)}</p>` : '';
-// The parts shared by the Home card and Settings: everything about the choice.
+// The parts shared by the popup and Settings: everything about the choice.
 const askChoiceHtml = (a, where) => `${askStoppedHtml(a)}${askChoiceBody(a, where)}`;
 function askChoiceBody(a, where) {
   if (a.saving) return '<p class="ask-working"><span class="spinner" aria-hidden="true"></span>Saving your choice…</p>';
@@ -345,9 +346,9 @@ function askChoiceBody(a, where) {
   // A yes saved before someone joined or left, or before the notice changed,
   // no longer counts; it can still be turned off for the record.
   const why = a.savedOn ? '<p class="note">Your earlier yes no longer counts, because someone joined or left your household or how AI questions work changed. Nothing is sent until you turn them on again.</p>' : '';
-  if (a.consent === 'needed' && canTurnOn && where === 'home') return `${why}${ASK_NOTICE_HTML}${askErrorHtml(a)}`;
+  if (a.consent === 'needed' && canTurnOn && where === 'popup') return `${why}${ASK_NOTICE_HTML}${askErrorHtml(a)}`;
   if (a.consent === 'needed' || a.consent === 'off') {
-    const turnOn = !canTurnOn ? '' : where === 'home' ? '<button type="button" class="button" data-ask-consent="show">Turn on AI questions</button>' : '<p class="note">You can turn them on from the question box on Home.</p>';
+    const turnOn = !canTurnOn ? '' : where === 'popup' ? '<button type="button" class="button" data-ask-consent="show">Turn on AI questions</button>' : '<p class="note">You can turn them on from the Ask Averlen icon at the top of any page.</p>';
     return `<div class="ask-off"><p>AI questions are off for you.</p>${why}${turnOn}</div>${askErrorHtml(a)}`;
   }
   return '';
@@ -379,7 +380,7 @@ function askAnswerHtml(a) {
   return `<div class="ask-answer ask-laid">${blocks.map(block).join('')}</div>`;
 }
 function askStatusHtml(a) {
-  if (a.consent !== 'on' || a.saving) return askChoiceHtml(a, 'home');
+  if (a.consent !== 'on' || a.saving) return askChoiceHtml(a, 'popup');
   if (!a.available) return `${askStoppedHtml(a)}<div class="ask-off"><p>The question bar is switched off right now.</p></div>`;
   if (a.off) return `${askStoppedHtml(a)}${askErrorHtml(a)}`;
   const result = a.busy
@@ -393,22 +394,56 @@ function askStatusHtml(a) {
 // that no longer counts, when the page couldn't check, and while a question
 // is being answered (it stops the question). Only a save in progress hides it.
 const askOffHtml = a => (askAgreed(a) || a.savedOn || a.consent === 'error' || a.busy) && !a.saving ? '<button type="button" class="ask-turn-off" data-ask-consent="off">Turn off AI questions</button>' : '';
-function askCard() {
-  if (!askAvailable()) return '';
-  refreshAskLimit();
+const askLauncher = document.querySelector('#ask-open');
+if (askLauncher) askLauncher.innerHTML = icon('ask');
+function updateAskLauncher() {
+  if (!askLauncher) return;
+  askLauncher.hidden = !askAvailable() || state.route === 'login' || state.ask.consent === 'unavailable' || askHiddenHere(state.ask);
+}
+function openAsk() {
+  if (!askLauncher || askLauncher.hidden) return;
   const a = state.ask;
-  if (a.consent === 'unknown') queueMicrotask(() => loadAskConsent());
-  if (a.consent === 'unavailable') return '';
-  return `<section class="card ask-card" id="ask-card" aria-labelledby="ask-label"${askHiddenHere(a) ? ' hidden' : ''}>
-    <form class="ask-form" id="ask-form" novalidate ${askOn(a) ? '' : 'hidden'}><label id="ask-label" class="overline" for="ask-input">Ask about your money</label>
+  refreshAskLimit();
+  openDialog('Ask Averlen', `<div class="ask-card" id="ask-card">
+    <form class="ask-form" id="ask-form" novalidate hidden><label id="ask-label" class="sr-only" for="ask-input">Ask about your money</label>
     <p class="ask-note" id="ask-note">Claude AI writes these answers, and Averlen fills in the figures from your records. They can be incomplete, wrong or out of date, so check them before relying on them. For information only, not financial advice. You can ask a follow-up: this page remembers only your last question, until you clear it or leave.</p>
     <div class="ask-row"><input id="ask-input" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" spellcheck="false" aria-describedby="ask-note" placeholder="${askPlaceholder(a)}" value="${esc(a.draft)}" ${a.busy ? 'readonly' : ''} ${a.capped || a.off ? 'disabled' : ''}><button class="button primary" type="submit" ${askLocked(a) ? 'disabled' : ''}>${a.busy ? 'Asking…' : 'Ask'}</button></div></form>
-    <div class="ask-examples" id="ask-examples" aria-label="Example questions. Choosing one asks it straight away.">${askExamplesHtml(a)}</div>
-    <div class="ask-status" id="ask-status" role="status" aria-live="polite">${askStatusHtml(a)}</div>
-    <div class="ask-footer" id="ask-footer">${askOffHtml(a)}</div>
-  </section>`;
+    <div class="ask-examples" id="ask-examples" aria-label="Example questions. Choosing one asks it straight away."></div>
+    <div class="ask-status" id="ask-status" role="status" aria-live="polite"></div>
+    <div class="ask-footer" id="ask-footer"></div>
+  </div>`);
+  dialog.scrollTop = 0;
+  a.focus = askOn(a) ? 'input' : '';
+  redrawAsk();
+  void loadAskConsent({ quiet: true });
 }
-// Settings: see and change the choice, with or without a plan.
+
+// Group the archived notice paragraphs without editing the versioned wording.
+// A new dialog or household decision always requires a fresh review.
+function prepareAskTerms(card, a) {
+  const notice = card.querySelector('.ask-consent');
+  if (!notice) return;
+  if (notice.review && notice.review.roster === a.roster && notice.review.decision === a.decision) return;
+  notice.review = { roster: a.roster, decision: a.decision };
+  const yes = notice.querySelector('[data-ask-consent="yes"]');
+  yes.disabled = true;
+  let terms = notice.querySelector('details');
+  if (!terms) {
+    const paragraphs = notice.querySelectorAll('p:not(.ask-consent-title)');
+    notice.querySelector('.ask-consent-title').insertAdjacentHTML('afterend', `
+      <p>With everyone’s permission, Averlen sends questions and relevant shared financial records to Anthropic’s Claude AI. You can turn this off anytime.</p>
+      <details><summary>Read AI question terms</summary></details>
+      <label class="ask-agree"><input type="checkbox" autocomplete="off" disabled> I agree to the AI question terms</label>`);
+    terms = notice.querySelector('details');
+    terms.append(...paragraphs);
+  }
+  const checkbox = notice.querySelector('input');
+  terms.open = checkbox.checked = false;
+  checkbox.disabled = true;
+  terms.ontoggle = () => { if (terms.open) checkbox.disabled = false; };
+  checkbox.onchange = () => { yes.disabled = checkbox.disabled || !checkbox.checked; };
+}
+
 const aiChoiceDialogHtml = () => `<div id="ai-choice" role="status" aria-live="polite">${askChoiceHtml(state.ask, 'settings')}</div><div class="ask-footer" id="ai-choice-footer">${askOffHtml(state.ask)}</div>`;
 function openAiChoice() {
   openDialog('AI questions', aiChoiceDialogHtml());
@@ -433,10 +468,10 @@ function redrawAsk() {
   if (choice) { setAskHtml(choice, askChoiceHtml(state.ask, 'settings')); setAskHtml(document.querySelector('#ai-choice-footer'), askOffHtml(state.ask)); refocus(); }
   // Settings lists the choice only when there's one to see: redraw it if that changed.
   if (state.route === 'settings' && Boolean(document.querySelector('[data-action="ai-questions"]')) !== askChoiceListed()) settings();
-  const card = document.querySelector('#ask-card');
-  if (!card || state.route !== 'home') return;
-  if (!askAvailable() || state.ask.consent === 'unavailable') { card.remove(); return; }
-  card.hidden = askHiddenHere(state.ask);
+  updateAskLauncher();
+  const card = dialog.querySelector('#ask-card');
+  if (!card || !dialog.open) return;
+  if (askLauncher.hidden) { dialog.close(); return; }
   refreshAskLimit();
   const a = state.ask, form = card.querySelector('#ask-form'), input = card.querySelector('#ask-input'), button = card.querySelector('#ask-form button[type="submit"]');
   form.hidden = !askOn(a);
@@ -448,6 +483,7 @@ function redrawAsk() {
   button.textContent = a.busy ? 'Asking…' : 'Ask';
   setAskHtml(card.querySelector('#ask-examples'), askExamplesHtml(a));
   setAskHtml(card.querySelector('#ask-status'), askStatusHtml(a));
+  prepareAskTerms(card, a);
   setAskHtml(card.querySelector('#ask-footer'), askOffHtml(a));
   refocus();
   // Focus follows the choice: the notice's heading when it appears, the
@@ -576,7 +612,7 @@ async function submitQuestion() {
 }
 function home() {
   // Ask stays available with no transactions: a saved retirement plan can still be asked about.
-  if (state.liveData && !rows.length) { main.innerHTML = askCard() + '<section class="card account-gate"><h2>No saved transactions yet</h2><p class="note">Open the iPhone or iPad app and let it sync. Then reload your saved records here.</p><button class="button" data-action="reload-live">Reload saved records</button></section>'; return; }
+  if (state.liveData && !rows.length) { main.innerHTML = '<section class="card account-gate"><h2>No saved transactions yet</h2><p class="note">Open the iPhone or iPad app and let it sync. Then reload your saved records here.</p><button class="button" data-action="reload-live">Reload saved records</button></section>'; return; }
   const data = selectedRows();
   const sum = totals(data);
   const change = monthChange(rows, state.month, today);
@@ -586,7 +622,7 @@ function home() {
   const vsTypical = paced.typicalToday != null ? paced.spent - paced.typicalToday : null;
   const badge = change ? `<span class="delta-pill">${Math.abs(change.percent) < 5 ? `≈ About the same ${change.label}` : `${change.percent > 0 ? '↗' : '↘'} ${Math.abs(change.percent) > 999 ? '999+' : Math.round(Math.abs(change.percent))}% ${change.label}`}</span>` : '<span class="delta-pill quiet">Not enough prior-month data</span>';
   const allocation = categoryTotals(data);
-  main.innerHTML = `${askCard()}<div class="home-layout${story ? '' : ' no-attention'}${allocation.length < 4 ? ' compact-breakdown' : ''}">
+  main.innerHTML = `<div class="home-layout${story ? '' : ' no-attention'}${allocation.length < 4 ? ' compact-breakdown' : ''}">
     <section class="card home-overview">
       <div class="overview-heading"><div class="overline">Spent in ${longMonth(state.month)}</div><span class="period-tag">${state.month === currentMonth ? 'Month to date' : monthLabel(state.month)}</span></div>
       <div class="hero-number">${money(sum.spending)}</div>
@@ -982,6 +1018,7 @@ function render() {
   if (state.route === 'settings') document.querySelector('#settings-link').setAttribute('aria-current', 'page');
   else document.querySelector('#settings-link').removeAttribute('aria-current');
   updateThemeControl();
+  updateAskLauncher();
   document.querySelector('#account-settings').innerHTML = icon('settings');
   document.querySelector('#month').hidden = ['login', 'wealth', 'settings', 'account'].includes(state.route);
   if (isLivePage && ['loading', 'error'].includes(state.phase)) { liveStatus(); return; }
@@ -1221,7 +1258,10 @@ document.querySelector('#month').addEventListener('change', event => { state.mon
 document.querySelector('#about-preview').addEventListener('click', openAbout);
 document.querySelector('#close-dialog').addEventListener('click', () => dialog.close());
 dialog.addEventListener('cancel', event => { if (dialog.dataset.busy === 'true') event.preventDefault(); });
-dialog.addEventListener('close', () => { dialog.querySelectorAll('input[type=password]').forEach(input => { input.value = ''; }); });
+dialog.addEventListener('close', () => {
+  if (!dialog.open) dialog.querySelector('#ask-card')?.remove();
+  dialog.querySelectorAll('input[type=password]').forEach(input => { input.value = ''; });
+});
 document.addEventListener('click', event => {
   const action = event.target.closest('[data-action]')?.dataset.action;
   if (action) {
@@ -1230,6 +1270,7 @@ document.addEventListener('click', event => {
       'start-demo-account': () => { state.session = true; state.deletedPreview = false; navigate('account'); },
       'manage-account': () => navigate('account'),
       'reload-live': () => { void liveConnection?.refresh(); },
+      'ask-open': openAsk,
       'ai-questions': openAiChoice,
       'ask-off-anyway': () => { void turnOffAskAnyway(); },
       'open-settings': () => navigate('settings'),
@@ -1262,7 +1303,9 @@ document.addEventListener('click', event => {
   const askConsent = event.target.closest('[data-ask-consent]');
   if (askConsent) {
     const choice = askConsent.dataset.askConsent;
-    if (choice === 'yes') void chooseAskConsent(true);
+    if (choice === 'yes') {
+      if (dialog.open && state.ask.consent === 'needed' && dialog.querySelector('.ask-agree input:enabled:checked')) void chooseAskConsent(true);
+    }
     else if (choice === 'off') void chooseAskConsent(false);
     // Not now hides the notice for this tab; nothing is saved or sent.
     else if (choice === 'no') { setNotNow(true); Object.assign(state.ask, { consent: 'off', error: '', focus: 'off' }); redrawAsk(); }

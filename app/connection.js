@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=f879aa98ea';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=f879aa98ea';
+import { createIdleGuard } from './idle.js?v=1764f95511';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=1764f95511';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text

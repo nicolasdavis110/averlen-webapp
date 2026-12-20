@@ -218,7 +218,14 @@ footer { padding: 0 40px 28px; max-width: 1392px; margin: auto; display: flex; j
 .chevron { font-size: 22px; color: var(--muted); }
 .attention:hover { border-color: var(--amber); }
 .home-recent { grid-area: recent; }
-.ask-card { margin-bottom: var(--gap); display: grid; gap: 14px; }
+#ask-open { color: var(--green); }
+#ask-open svg { width: 21px; height: 21px; }
+.ask-consent summary { cursor: pointer; color: var(--green); font-weight: 600; padding-block: 5px; }
+.ask-consent details p { margin-block: 10px; }
+.ask-agree { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
+.ask-agree input { flex: none; margin: 0; width: 18px; height: 18px; min-height: 18px; padding: 0; accent-color: var(--green); }
+.ask-agree:has(:disabled) { color: var(--muted); cursor: default; }
+.ask-card { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; }
 .ask-form { display: grid; gap: 10px; }
 .ask-row { display: flex; gap: 10px; }
 .ask-row input { flex: 1; min-width: 0; }
@@ -692,10 +699,12 @@ dialog select, #delete-confirmation { width: 100%; }
 @media(max-width:420px) {
   .topbar { position: relative; display: grid; grid-template-columns: 1fr; gap: 18px; }
   .toolbar { width: 100%; }
-  .toolbar select { margin-right: auto; max-width: none; }
+  .toolbar select { min-width: 0; margin-right: auto; max-width: none; }
   .toolbar:has(select[hidden]) { position: absolute; top: 48px; right: 20px; width: auto; }
   .page-heading:has(+ .toolbar select[hidden]) h1 { padding-right: 88px; }
   .page-heading:has(+ .toolbar select[hidden]) .page-subtitle { max-width: none; }
+  .page-heading:has(+ .toolbar select[hidden] + #ask-open:not([hidden])) h1 { padding-right: 136px; }
+  .ask-row .button { min-width: 64px; }
   .hero-number { overflow-wrap: anywhere; }
   .home-overview .hero-number { font-size: 48px; }
   .overview-context { align-items: flex-start; flex-direction: column; gap: 7px; }
