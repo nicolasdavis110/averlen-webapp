@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=1764f95511';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=1764f95511';
+import { createIdleGuard } from './idle.js?v=45c7d0cf5d';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=45c7d0cf5d';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -76,6 +76,9 @@ export function safeMessage(error) {
     AI_NOTICE_CHANGED: 'This page is out of date. Reload it to see how AI questions work now.',
     SUBSCRIPTION_REQUIRED: 'Questions need an active Averlen plan. Manage your plan in the iPhone or iPad app.',
     HOUSEHOLD_BUSY: 'Averlen is finishing another update. Please try again in a moment.',
+    NOT_OWNER: 'Only the household owner can do that.',
+    MEMBER_NOT_FOUND: 'That person is no longer in your household. Reload to see who is.',
+    INVITE_NOT_FOUND: 'That invite was already used or cancelled. Reload to see what’s pending.',
   };
   return messages[error?.code] || (error?.status === 401 ? 'Your sign-in expired. Please sign in again.' : 'Could not finish this request. Please try again.');
 }
@@ -103,6 +106,22 @@ const consentResult = result => ({
   revision: typeof result.revision === 'string' ? result.revision : '',
   noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '',
 });
+
+// The server's household answer, kept to what the page shows. Text fields are
+// shown escaped by the page; ids are checked here.
+export function householdResult(result) {
+  const text = (value, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
+  const id = text(result?.household?.id, 64);
+  if (!id || !Array.isArray(result?.members)) throw new ConnectionError('INVALID_RESPONSE');
+  const members = result.members.slice(0, 20).map(m => ({
+    id: text(m?.id, 64), name: text(m?.display_name), email: text(m?.email, 320),
+    joinedAt: text(m?.joined_at, 40), isOwner: m?.is_owner === true, isYou: m?.is_you === true,
+  })).filter(m => m.id);
+  const invites = (Array.isArray(result.pending_invites) ? result.pending_invites : []).slice(0, 20).map(i => ({
+    id: text(i?.id, 64), email: text(i?.invited_email, 320), expiresAt: text(i?.expires_at, 40),
+  })).filter(i => i.id);
+  return { id, name: text(result.household.name), members, invites, inviteCount: Number.isSafeInteger(result.pending_invite_count) ? result.pending_invite_count : invites.length, youOwn: members.some(m => m.isYou && m.isOwner) };
+}
 
 export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, onState, activity, timeoutMs = 20000, askTimeoutMs = 60000 }) {
   if (!/^https:\/\/[^/]+\/?$/.test(baseUrl)) throw new ConnectionError('INVALID_BACKEND');
@@ -387,6 +406,55 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         try { await signOut('deleted'); } catch { /* cleared locally; server owns cleanup */ }
         return result;
       } finally { busy = false; }
+    },
+    // The household as the server sees it now: members (with is_owner,
+    // is_you) and, for the owner, pending invites. Read fresh each time the
+    // page opens, since a partner can change it from their phone.
+    async household() {
+      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      const result = await request('/api/household');
+      if (String(result.household?.id || '').toLowerCase() !== String(snapshot.householdId).toLowerCase()) throw new ConnectionError('HOUSEHOLD_CHANGED');
+      return householdResult(result);
+    },
+    // Owner only: moves another member into a solo household of their own.
+    // The server wants a sign-in from the last five minutes, so this confirms
+    // the person first (Apple or password), then checks again that this is
+    // still their household, they still own it and the member is still in it,
+    // and only then asks the server. The page's records are read again after.
+    async removeMember(memberId, password = '') {
+      if (busy) throw new ConnectionError('REQUEST_BUSY');
+      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      const id = String(memberId || '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ConnectionError('MEMBER_NOT_FOUND');
+      const expectedHousehold = snapshot.householdId;
+      busy = true;
+      try {
+        const context = await reauthenticate(password);
+        const latest = householdResult(await request('/api/household', { context, fresh: true }));
+        if (latest.id.toLowerCase() !== String(expectedHousehold).toLowerCase()) throw new ConnectionError('HOUSEHOLD_CHANGED');
+        if (!latest.youOwn) throw new ConnectionError('NOT_OWNER');
+        const member = latest.members.find(m => m.id === id);
+        if (!member || member.isYou) throw new ConnectionError('MEMBER_NOT_FOUND');
+        try { await request(`/api/household/members/${encodeURIComponent(id)}`, { method: 'DELETE', context, fresh: true }); }
+        catch (error) {
+          if (error.status === 404) throw new ConnectionError('MEMBER_NOT_FOUND', 404);
+          if (error.status === 403 && error.code !== 'REAUTH_REQUIRED') throw new ConnectionError('NOT_OWNER', 403);
+          throw error;
+        }
+        return member;
+      } finally { busy = false; }
+    },
+    // Owner only: cancels an invite that hasn't been used yet.
+    async cancelInvite(inviteId) {
+      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      const id = String(inviteId || '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ConnectionError('INVITE_NOT_FOUND');
+      try { await request(`/api/household/invite/${encodeURIComponent(id)}`, { method: 'DELETE' }); }
+      catch (error) {
+        if (error.status === 404) throw new ConnectionError('INVITE_NOT_FOUND', 404);
+        if (error.status === 403) throw new ConnectionError('NOT_OWNER', 403);
+        throw error;
+      }
     },
     dispose() { unsubscribe(); idle?.stop(); clear(); },
   };

@@ -1,8 +1,8 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=1764f95511';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=1764f95511';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=1764f95511';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=1764f95511';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=1764f95511';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=45c7d0cf5d';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=45c7d0cf5d';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=45c7d0cf5d';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=45c7d0cf5d';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=45c7d0cf5d';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -950,9 +950,59 @@ function settings() {
   const banks = live ? [...new Map(live.bankAccounts.map(account => [account.itemId, account.institution])).values()] : ['First Horizon', 'Apex Card'];
   main.innerHTML = `<div class="settings-stack"><button class="card profile-card" data-action="manage-account"><span class="avatar" aria-hidden="true">${esc(initials)}</span><span><strong>${esc(name)}</strong><small>Account, plan, and household</small><span class="plan-badge">${icon(badge.glyph)}${badge.label}</span></span>${chevron}</button>
 <div class="settings-columns"><div class="settings-column"><div class="section-label">EXPERIENCE</div><section class="card settings-card">${settingsRow(state.theme === 'light' ? 'moon' : 'sun', 'Appearance', `${state.theme === 'light' ? 'Light' : 'Dark'} · choose how Averlen looks in this browser`, 'data-theme-action')}</section>
+<div class="section-label">HOUSEHOLD</div><section class="card settings-card">${settingsRow('family', 'Household', live ? `${profile.members.length} member${profile.members.length === 1 ? '' : 's'} · ${profile.household.is_owner ? 'see who’s in it, remove someone or cancel an invite' : 'see who’s in it'}` : 'Sample account · solo household', 'data-action="household"')}</section>
 <div class="section-label">MONEY &amp; DATA</div><section class="card settings-card">${settingsRow('bank', 'Connected banks', live && live.banksUnavailable ? 'Couldn’t load bank connections right now' : banks.length ? `${banks.length} connected · ${esc(banks.slice(0, 2).join(', '))}${banks.length > 2 ? '…' : ''}` : 'No banks connected', 'data-action="banks-info"')}${settingsRow('activity', 'Categories', `${categories.length} categories · labels used across Activity and Trends`, 'data-action="categories-info"')}${settingsRow('arrowOut', 'Export your data', 'Download a portable copy of your saved records', 'data-action="manage-account"')}${live ? '' : settingsRow('repeat', 'Reset sample changes', 'Restore the original transactions, accounts, and plans', 'data-action="reset-sample"')}</section></div>
 <div class="settings-column"><div class="section-label">SECURITY &amp; SUPPORT</div><section class="card settings-card">${settingsRow('shield', 'Saved data & account', 'Export, manage your plan, or delete your account', 'data-action="manage-account"')}${askChoiceListed() ? settingsRow('spark', 'AI questions', 'See whether they’re on, or turn them off', 'data-action="ai-questions"') : ''}${settingsRow('doc', 'Privacy policy', 'See how Averlen handles your information', 'href="https://averlen.app/privacy.html" target="_blank" rel="noopener"')}${settingsRow('doc', 'Terms of service', 'Review the terms for using Averlen', 'href="https://averlen.app/terms.html" target="_blank" rel="noopener"')}${settingsRow('spark', 'Help & feedback', 'Share an idea or tell us what is not working', 'href="https://averlen.app/support.html" target="_blank" rel="noopener"')}${settingsRow('activity', live ? 'About web access' : 'About this preview', live ? 'What the website can and can’t do' : 'How the sample preview works', 'data-action="about"')}</section>
 <button class="button sign-out" data-action="logout">Sign out</button><p class="settings-footer">${live ? 'Averlen for the web · Read-only access to your saved records' : 'Averlen web preview · Sample data, resets on reload'}</p></div></div></div>`;
+}
+// Household: who is in it, and for the owner, removing someone or cancelling
+// an invite. Read fresh from the server each time it opens. Inviting and
+// transferring ownership stay in the iPhone or iPad app for now.
+async function showHousehold() {
+  if (!state.liveData || !liveConnection) { openDialog('Household', '<p class="subtle">The sample account is a solo household. In your own account, this lists the people in your household.</p>'); return; }
+  openDialog('Household', '<p class="subtle" role="status">Loading your household…</p>');
+  const loading = dialog.querySelector('#dialog-body > p');
+  let household;
+  try { household = await liveConnection.household(); }
+  catch (error) { if (loading.isConnected && dialog.open) openDialog('Household', `<p class="form-error" role="alert">${esc(liveMessage(error))}</p><div class="button-row"><button class="button" data-action="household">Try again</button></div>`); return; }
+  if (!loading.isConnected || !dialog.open) return;
+  const joined = value => { const date = new Date(value); return Number.isNaN(date.getTime()) ? '' : `Joined ${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`; };
+  const memberRow = m => `<div class="definition household-member"><span><strong>${esc(m.name || m.email || 'Member')}${m.isYou ? ' (you)' : ''}</strong><small class="subtle">${[m.isOwner ? 'Owner' : 'Member', joined(m.joinedAt)].filter(Boolean).map(esc).join(' · ')}</small></span>${household.youOwn && !m.isYou ? `<button class="button danger small" data-remove-member="${esc(m.id)}">Remove</button>` : ''}</div>`;
+  const inviteRow = i => `<div class="definition"><span><strong>${esc(i.email || 'Invite')}</strong><small class="subtle">Invite not used yet</small></span><button class="button small" data-cancel-invite="${esc(i.id)}">Cancel invite</button></div>`;
+  const invites = household.youOwn ? household.invites : [];
+  openDialog('Household', `<p class="subtle">${esc(household.name || 'Your household')} · ${household.members.length} member${household.members.length === 1 ? '' : 's'}</p>${household.members.map(memberRow).join('')}${invites.length ? `<div class="section-label">PENDING INVITES</div>${invites.map(inviteRow).join('')}` : !household.youOwn && household.inviteCount ? `<p class="note">${household.inviteCount} invite${household.inviteCount === 1 ? '' : 's'} pending.</p>` : ''}<p class="note">${household.youOwn ? 'Invite someone or transfer ownership in the iPhone or iPad app.' : 'Only the owner can remove people. To leave this household, use the iPhone or iPad app.'}</p><p id="household-error" role="alert" class="form-error"></p>`);
+  dialog.querySelectorAll('[data-remove-member]').forEach(button => button.addEventListener('click', () => confirmRemoveMember(household.members.find(m => m.id === button.dataset.removeMember))));
+  dialog.querySelectorAll('[data-cancel-invite]').forEach(button => button.addEventListener('click', async () => {
+    button.disabled = true;
+    try { await liveConnection.cancelInvite(button.dataset.cancelInvite); if (!button.isConnected || !dialog.open) return; announce('Invite cancelled.'); void showHousehold(); }
+    catch (error) { button.disabled = false; const target = button.isConnected && document.querySelector('#household-error'); if (target) target.textContent = liveMessage(error); }
+  }));
+}
+function confirmRemoveMember(member) {
+  if (!member) return;
+  const who = member.name || member.email || 'this person';
+  const usesPassword = liveConnection.provider() === 'password';
+  openDialog(`Remove ${who}?`, `<p class="subtle">${esc(who)} will be moved to a household of their own. They’ll stop seeing your shared banks, transactions and plans, and you’ll stop seeing anything they connected. You can invite them again later from the iPhone or iPad app.</p><p class="note">Removing someone turns AI questions off for your household until you turn them on again.</p><form id="remove-member-form">${usesPassword ? '<div class="form-field"><label for="confirm-password">Confirm your Averlen password</label><input id="confirm-password" type="password" autocomplete="current-password" required></div>' : '<p class="note">Apple will ask you to confirm your identity.</p>'}<p id="remove-member-error" role="alert" class="form-error"></p><div class="button-row"><button type="submit" class="button danger">Remove ${esc(who)}</button><button type="button" class="button" id="cancel-remove-member">Cancel</button></div></form>`);
+  document.querySelector('#cancel-remove-member').addEventListener('click', () => { void showHousehold(); });
+  document.querySelector('#remove-member-form').addEventListener('submit', async event => {
+    event.preventDefault(); const form = event.currentTarget;
+    const field = form.querySelector('#confirm-password'), password = field?.value || ''; if (field) field.value = '';
+    const button = form.querySelector('[type=submit]'), cancel = form.querySelector('#cancel-remove-member'), close = document.querySelector('#close-dialog');
+    button.disabled = true; cancel.disabled = true; close.disabled = true; dialog.dataset.busy = 'true';
+    try {
+      await liveConnection.removeMember(member.id, password);
+      delete dialog.dataset.busy; close.disabled = false;
+      // Reloading the records redraws the page (and closes this dialog), so
+      // say it once the reload is done.
+      openDialog('Removed', `<p class="subtle" role="status">${esc(who)} is no longer in your household. Reloading your records…</p>`);
+      try { await liveConnection.refresh(); } catch { /* the page shows its own load error */ }
+      if (state.phase === 'ready') openDialog('Removed', `<p class="subtle">${esc(who)} is no longer in your household.</p><p class="note">To use AI questions again, select Ask Averlen at the top of the page.</p>`);
+      announce(`${who} was removed from your household.`);
+    } catch (error) {
+      const target = document.querySelector('#remove-member-error'); if (target) target.textContent = liveMessage(error);
+      button.disabled = false; cancel.disabled = false; close.disabled = false; delete dialog.dataset.busy;
+    }
+  });
 }
 function showSettingsInfo(kind) {
   const live = state.liveData;
@@ -1278,6 +1328,7 @@ document.addEventListener('click', event => {
       'reset-sample': () => { if (isLivePage) { void liveConnection?.refresh(); return; } resetSample(); render(); announce('Sample changes reset.'); },
       'monthly-report': showMonthlyReport, 'coming-up': () => showComingUp('upcoming'), subscriptions: showSubscriptions,
       retirement: showRetirement, debt: showDebt, ownership: showOwnership,
+      household: () => { void showHousehold(); },
       about: openAbout, 'banks-info': () => showSettingsInfo('banks'), 'categories-info': () => showSettingsInfo('categories'),
       'add-account': () => showManualAccount(), 'delete-account': showDeletion, 'export-sample': exportSample,
       'reset-password-info': () => openDialog('Reset your password', '<p class="subtle">The live website will send a reset link to the email on your Averlen account. Email delivery is not connected in this preview, and no message has been sent.</p>'),

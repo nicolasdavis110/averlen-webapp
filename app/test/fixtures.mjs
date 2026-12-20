@@ -17,6 +17,11 @@ export function fixture({ owner = true, members = 1, hasAccess = true, suffix = 
         { id: 'snapshot-2', household_id: household, date: '2026-10-25T00:00:00.000Z', total_assets: '3000.00', total_liabilities: '500.00', manual_assets: '10000.00', manual_liabilities: '0.00', version: 2 },
       ], user_preferences: [], transaction_purges: [],
     } },
+    // GET /api/household, as the server returns it to the owner.
+    household: { household: { id: household, name: `Test household${suffix}`, owner_id: user }, members: [
+      { id: user, display_name: 'Test account', email: 'test@example.com', joined_at: '2026-06-01T00:00:00Z', is_owner: owner, is_you: true },
+      { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', display_name: 'Partner', email: 'partner@example.com', joined_at: '2026-11-03T21:00:50Z', is_owner: !owner, is_you: false },
+    ], pending_invites: owner ? [{ id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', invited_email: 'new@example.com', expires_at: '2026-12-26T00:00:00Z' }] : [], pending_invite_count: 1 },
     // /list_connected_accounts and /get_balances, as the server returns them.
     items: [{ item_id: `item-1${suffix}`, institution_name: 'Example Bank', can_manage: true }],
     balances: { [`item-1${suffix}`]: { accounts: [
@@ -55,6 +60,14 @@ export function fakeServer(data = fixture()) {
     else if (path === '/get_balances' && options.method === 'POST') { body = data.balances[JSON.parse(options.body).item_id]; if (!body) return new Response('{}', { status: 500 }); }
     else if (path === '/api/auth/export') body = { transactions: data.payload.changes.transactions };
     else if (path === '/api/auth/account' && options.method === 'DELETE') body = { message: 'Account deleted.', provider_cleanup: 'queued' };
+    else if (path === '/api/household' && options.method === 'GET') {
+      if (data.householdReply) { const reply = await data.householdReply(); return new Response(JSON.stringify(reply.body), { status: reply.status }); }
+      body = data.household;
+    }
+    else if (/^\/api\/household\/(members|invite)\/[^/]+$/.test(path) && options.method === 'DELETE') {
+      const reply = data.householdDelete ? await data.householdDelete(path) : { status: 200, body: { message: 'Done.' } };
+      return new Response(JSON.stringify(reply.body), { status: reply.status });
+    }
     else if (path === '/api/ask/consent') {
       const request = options.method === 'POST' ? JSON.parse(options.body) : null;
       const reply = data.askConsent ? await data.askConsent(request)

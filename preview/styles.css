@@ -729,3 +729,8 @@ dialog select, #delete-confirmation { width: 100%; }
 /* Preview banner actions: keep the way back to sign-in beside About on every width. */
 .preview-banner>span.banner-actions { display: flex; align-items: center; gap: 16px; flex-shrink: 0; }
 .preview-banner a.text-button { text-decoration: none; }
+
+/* Household dialog */
+.button.small { padding: 6px 12px; font-size: 0.85rem; min-height: 0; }
+.household-member small, #dialog-body .definition small.subtle { display: block; margin-top: 2px; font-weight: 400; }
+#dialog-body .definition { align-items: center; gap: 12px; }

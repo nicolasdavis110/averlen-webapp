@@ -391,3 +391,54 @@ test('answer lines are kept only when every line is well formed; otherwise the p
   }
   assert.equal(answerBlocks([[{ t: 'p', text: 'x'.repeat(900) }]])[0][0].text.length, 700);
 });
+
+const partner = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', invite = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+test('the household page reads members and the owner’s pending invites', async () => {
+  const { connection } = await setup();
+  const household = await connection.household();
+  assert.equal(household.youOwn, true);
+  assert.deepEqual(household.members.map(m => [m.name, m.isYou, m.isOwner]), [['Test account', true, true], ['Partner', false, false]]);
+  assert.deepEqual(household.invites.map(i => i.email), ['new@example.com']);
+  connection.dispose();
+});
+test('a household answer for another household is refused', async () => {
+  const data = fixture(); data.household.household.id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const { connection } = await setup(data);
+  await assert.rejects(connection.household(), { code: 'HOUSEHOLD_CHANGED' });
+  connection.dispose();
+});
+test('removing a member confirms identity, rechecks the household with a fresh token, then deletes that member only', async () => {
+  const { auth, server, connection } = await setup();
+  const member = await connection.removeMember(partner, 'sample-password');
+  assert.equal(member.name, 'Partner');
+  assert.deepEqual(server.requests.slice(-2).map(row => [row.path, row.method]), [['/api/household', 'GET'], [`/api/household/members/${partner}`, 'DELETE']]);
+  assert.ok(auth.calls.indexOf('fresh-token') > auth.calls.indexOf('reauthenticate'));
+  connection.dispose();
+});
+test('removing is refused before any delete when you are not the owner, the member left, or it is you', async () => {
+  for (const [data, id, code] of [[fixture({ owner: false }), partner, 'NOT_OWNER'], [fixture(), 'ffffffff-ffff-4fff-8fff-ffffffffffff', 'MEMBER_NOT_FOUND'], [fixture(), 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'MEMBER_NOT_FOUND'], [fixture(), 'not-an-id', 'MEMBER_NOT_FOUND']]) {
+    const { server, connection } = await setup(data);
+    await assert.rejects(connection.removeMember(id, 'sample-password'), { code });
+    assert.ok(!server.requests.some(row => row.method === 'DELETE'));
+    connection.dispose();
+  }
+});
+test('a server 404 on remove reads as the member being gone, not a missing account', async () => {
+  const data = fixture(); data.householdDelete = async () => ({ status: 404, body: { error: 'Member not found.' } });
+  const { connection } = await setup(data);
+  await assert.rejects(connection.removeMember(partner, 'sample-password'), { code: 'MEMBER_NOT_FOUND' });
+  connection.dispose();
+});
+test('a stale sign-in on remove keeps the server’s REAUTH_REQUIRED', async () => {
+  const data = fixture(); data.householdDelete = async () => ({ status: 403, body: { error: 'Sign in again.', code: 'REAUTH_REQUIRED' } });
+  const { connection } = await setup(data);
+  await assert.rejects(connection.removeMember(partner, 'sample-password'), { code: 'REAUTH_REQUIRED' });
+  connection.dispose();
+});
+test('cancelling an invite sends one DELETE for that invite', async () => {
+  const { server, connection } = await setup();
+  await connection.cancelInvite(invite);
+  assert.deepEqual(server.requests.at(-1).path, `/api/household/invite/${invite}`);
+  assert.equal(server.requests.at(-1).method, 'DELETE');
+  connection.dispose();
+});
