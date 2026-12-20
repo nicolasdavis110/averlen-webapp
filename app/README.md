@@ -28,10 +28,10 @@ an isolated checkout of that exact commit and contains no runtime secrets.
   the activity timestamp and theme. Coming up dismissals live in page memory
   only. The shared UI removes the older dismissal key on load. Do not persist
   financial records, add service workers or cache authenticated responses.
-- Profile, billing status, and a full initial sync pull are used. No push, bank
-  refresh, direct financial database, or Plaid request. The server's sync GET
-  records device cursor metadata and authenticated requests may update activity
-  timestamps; "read-only" refers to the financial records.
+- Settings edits use PATCH /api/auth/me and versioned /api/sync/push changes for
+  categories, rules, expense preferences, Trends exclusions and Recently Deleted.
+  Each financial save pulls records again without requesting bank balances.
+  Rule and payment defaults affect new imports. Past transactions keep their categories.
 - The Ask Averlen dialog (toolbar on each signed-in page, `config.questionsEnabled`, off until the server's
   migration 042 and `AI_QUESTIONS_ENABLED` are live) posts one question at a
   time to `/api/ask` with the browser's time zone. Questions and answers live

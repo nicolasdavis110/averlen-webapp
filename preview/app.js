@@ -1,8 +1,9 @@
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=45c7d0cf5d';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=45c7d0cf5d';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=45c7d0cf5d';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=45c7d0cf5d';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=45c7d0cf5d';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=d0cbacaa2c';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=d0cbacaa2c';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=d0cbacaa2c';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=d0cbacaa2c';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=d0cbacaa2c';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=d0cbacaa2c';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -942,18 +943,247 @@ function planBadge(billing) {
   return { glyph: 'spark', label: 'No active plan' };
 }
 const settingsRow = (glyph, title, subtitle, attributes) => `<${attributes.startsWith('href') ? 'a' : 'button'} class="settings-row" ${attributes}><span class="settings-icon">${icon(glyph)}</span><span><strong>${title}</strong><small>${subtitle}</small></span>${chevron}</${attributes.startsWith('href') ? 'a' : 'button'}>`;
+const originalCategories = categories.map(c => ({ ...c }));
+function freshSampleSettings() {
+  return {
+    name: 'Sample account', preferences: {}, user_preferences: [], merchant_rules: [], transaction_rules: [],
+    transactions: [{ id: 'sample-deleted', version: 1, is_deleted: true, deleted_date: localDateKey(today),
+      display: { id: 'sample-deleted', merchant: 'Corner Café', date: localDateKey(today), cents: 825, category: 'restaurants', income: false, transfer: false } }],
+    categories: originalCategories.map((c, sort_order) => ({ ...c, version: 1, sort_order, is_default: true, color_hex: c.color.slice(1) })),
+  };
+}
+let sampleSettings = freshSampleSettings();
+function applySampleSettings({ name, changes }) {
+  if (name) sampleSettings.name = name;
+  for (const [table, edits] of Object.entries(changes || {})) {
+    for (const edit of edits) {
+      if (table === 'transactions' && edit.data) rows.unshift(sampleSettings.transactions.find(row => row.id === edit.id).display);
+      sampleSettings[table] = sampleSettings[table].filter(item => item.id !== edit.id);
+      if (edit.data && table !== 'transactions') sampleSettings[table].push({ ...edit.data, version: edit.base_version + 1 });
+      if (table === 'user_preferences') sampleSettings.preferences[edit.data.pref_key] = edit.data.pref_value.v;
+    }
+  }
+  categories.splice(0, categories.length, ...sampleSettings.categories.sort((a,b) => a.sort_order - b.sort_order)
+    .map(c => ({ ...c, income: c.id === 'income', color: '#' + c.color_hex, excluded: c.is_excluded })));
+  const hidden = new Set(sampleSettings.preferences[keys.trends] || []);
+  for (const row of rows) {
+    row.trendExcluded = hidden.has(row.id);
+    row.excluded = categories.find(c => c.id === row.category)?.excluded;
+  }
+  dialog.close();
+  render();
+}
+
+function editSettings(section) {
+  const live = state.liveData;
+  if (isLivePage && !live) return;
+  if (live?.recordsUnavailable && section !== 'profile') {
+    openDialog('Records unavailable', '<p class="note">Reload your records before changing these settings.</p><button class="button" data-action="reload-live">Reload records</button>');
+    return;
+  }
+  const store = live ? live.settings : sampleSettings;
+  const prefs = store.preferences;
+  const active = table => store[table].filter(row => !row.is_deleted);
+  const choices = categories.filter(c => c.id !== 'uncategorized');
+  const field = (label, input) => `<div class="form-field"><label>${label}${input}</label></div>`;
+  const input = (label, key, value, max) => field(label, `<input name="${key}" required maxlength="${max}" pattern=".*\\S.*" value="${esc(value || '')}">`);
+  const select = (label, key, value, options = choices) => field(label, `<select name="${key}" required><option value="">Choose a category</option>${options.map(c => `<option value="${esc(c.id)}" ${c.id === value ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`);
+  const toggle = (label, key, checked) => `<label class="setting-toggle"><input type="checkbox" name="${key}" ${checked ? 'checked' : ''}>${label}</label>`;
+  const preference = (pref_key, v) => change('user_preferences', store.user_preferences.find(p => p.pref_key === pref_key), { pref_key, pref_value: { v } });
+  const single = async (table, row, data, purge) => ({ changes: { [table]: [await change(table, row, data, purge)] } });
+  function editor(title, body, submit, label = 'Save changes', remove = null) {
+    openDialog(title, `<form id="settings-editor">${body}<p role="alert" class="form-error"></p><div class="button-row"><button class="button ${label === 'Delete forever' ? 'danger' : 'primary'}">${label}</button>${remove ? '<button type="button" class="button danger" id="remove-setting">Remove rule</button>' : ''}</div></form>`);
+    const form = dialog.querySelector('form');
+    if (live && section !== 'profile' && !live.billing.hasAccess) {
+      form.querySelector('.button-row').innerHTML = '<p class="note">An active plan is needed to make changes. Manage or restore your plan in the iPhone or iPad app.</p>';
+      for (const control of form.elements) control.disabled = true;
+      form.onsubmit = event => event.preventDefault();
+      return form;
+    }
+    if (remove) form.querySelector('#remove-setting').onclick = () => editor('Remove rule?', '<p class="note">Future transactions will stop using this rule. Past categories will stay the same.</p>', remove, 'Remove rule');
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (dialog.dataset.busy) return;
+      const error = form.querySelector('[role=alert]');
+      error.textContent = '';
+      const values = Object.fromEntries(new FormData(form));
+      const close = document.querySelector('#close-dialog');
+      dialog.dataset.busy = 'true';
+      close.disabled = true;
+      for (const control of form.elements) control.disabled = true;
+      try {
+        const request = await submit(values);
+        if (typeof request === 'string') { error.textContent = request; return; }
+        if (!dialog.open || !form.isConnected) return;
+        if (live) await liveConnection.saveSettings(live, request);
+        else applySampleSettings(request);
+        announce('Changes saved.');
+      } catch (err) {
+        error.textContent = err.code === 'SAVE_CONFLICT'
+          ? 'Some changes weren’t accepted. Reload to see the latest settings before trying again.'
+          : 'Couldn’t confirm your changes. Reload to check what was saved.';
+        if (live && form.isConnected && !form.querySelector('[data-action="reload-live"]')) error.insertAdjacentHTML('afterend', '<button type="button" class="button" data-action="reload-live">Reload records</button>');
+      } finally {
+        delete dialog.dataset.busy;
+        close.disabled = false;
+        for (const control of form.elements) control.disabled = false;
+      }
+    };
+    return form;
+  }
+  function list(title, note, items, describe, choose, add = '') {
+    openDialog(title, `<p class="subtle">${note}</p>${add ? `<button class="button primary" id="new-setting">${add}</button>` : ''}${items.length ? field('Search', '<input type="search" id="setting-search" placeholder="Filter this list">') : ''}<div class="setting-list"></div>`);
+    if (add) dialog.querySelector('#new-setting').onclick = () => choose();
+    const container = dialog.querySelector('.setting-list');
+    const search = dialog.querySelector('#setting-search');
+    const entries = items.map(item => ({ item, labels: describe(item) }));
+    function draw(limit = 100) {
+      const query = search?.value.trim().toLowerCase() || '';
+      const matches = entries.filter(entry => entry.labels.join(' ').toLowerCase().includes(query));
+      container.replaceChildren();
+      for (const { item, labels: [heading, detail] } of matches.slice(0, limit)) {
+        const button = document.createElement('button');
+        button.className = 'setting-item';
+        button.innerHTML = `<span><strong>${esc(heading)}</strong><small>${esc(detail)}</small></span>${chevron}`;
+        button.onclick = () => choose(item);
+        container.append(button);
+      }
+      if (!matches.length) container.insertAdjacentHTML('beforeend', `<p class="note">${items.length ? 'No matches.' : 'Nothing here yet.'}</p>`);
+      if (matches.length > limit) {
+        const more = document.createElement('button');
+        more.className = 'button';
+        more.textContent = 'Show more';
+        more.onclick = () => {
+          const top = container.scrollTop;
+          draw(limit + 100);
+          container.scrollTop = top;
+          container.children[limit].focus({ preventScroll: true });
+        };
+        container.append(more);
+      }
+    }
+    if (search) search.oninput = () => draw();
+    draw();
+  }
+  if (section === 'profile') {
+    editor('Profile name', '<p class="subtle">Your household can see this name.</p>' + input('Display name', 'name', live ? live.profile.user.display_name : store.name, 200), v => ({ name: v.name.trim() }));
+  } else if (section === 'categories') {
+    list('Categories', 'Choose a category to edit its name and color across your household.', choices,
+      c => [c.name, c.transfer ? 'Transfers' : c.income ? 'Income' : c.excluded ? 'Excluded from totals' : 'Spending'], c => {
+        const old = store.categories.find(row => row.id === c?.id);
+        editor(c ? 'Edit category' : 'New category', input('Category name', 'name', c?.name, 100) +
+          field('Color', `<input type="color" name="color" value="${c?.color || '#35795a'}">`), v => {
+          const name = v.name.trim();
+          if (categories.some(other => other !== c && other.name.toLowerCase() === name.toLowerCase())) return 'This category already exists.';
+          return single('categories', old, { name, color_hex: v.color.slice(1), icon: old?.icon || 'tag.fill',
+            sort_order: old?.sort_order ?? Math.max(-1, ...active('categories').map(row => row.sort_order || 0)) + 1,
+            is_default: !!old?.is_default, default_slug: old?.default_slug || null, is_excluded: !!old?.is_excluded });
+        });
+      }, 'Add category');
+  } else if (section === 'merchant_rules' || section === 'transaction_rules') {
+    const merchant = section === 'merchant_rules';
+    const types = { any: 'Any amount', exactly: 'Exactly', greaterThan: 'More than', lessThan: 'Less than', between: 'Between' };
+    const condition = rule => rule?.amount_condition || { type: 'any' };
+    list(merchant ? 'Merchant rules' : 'Transaction rules', 'Rules categorize new household transactions on import. Past transactions keep their categories.', active(section),
+      rule => {
+        const a = condition(rule);
+        const amount = a.type === 'between' ? `Between $${a.min} and $${a.max}` : types[a.type] + (a.type === 'any' ? '' : ' $' + a.value);
+        return [merchant ? rule.merchant_name : rule.keyword, (merchant ? '' : amount + ' · ') + (choices.find(c => c.id === rule.category_id)?.name || 'Choose category')];
+      }, rule => {
+        const a = condition(rule);
+        const amountField = (key, label, value) => field(label, `<input name="${key}" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(value ?? '')}">`);
+        const form = editor(merchant ? 'Merchant rule' : 'Transaction rule',
+          (merchant && rule ? `<strong>${esc(rule.merchant_name)}</strong>` : input(merchant ? 'Merchant name' : 'Words in the merchant name', 'match', rule?.keyword, 500)) +
+          (merchant ? '<p class="note" id="merchant-match"></p>' : field('Amount condition', `<select name="type">${Object.entries(types).map(([id, label]) => `<option value="${id}" ${id === a.type ? 'selected' : ''}>${label}</option>`).join('')}</select>`) +
+            amountField('low', 'Amount ($)', a.min ?? a.value) + amountField('high', 'Upper amount ($)', a.max)) +
+          select('Assign category', 'category', rule?.category_id), v => {
+            const category_id = v.category;
+            if (merchant) {
+              const merchant_name = rule?.merchant_name || merchantKey(v.match, choices.find(c => c.id === category_id)?.transfer);
+              const old = store[section].find(r => r.merchant_name === merchant_name);
+              if (!rule && old && !old.is_deleted) return 'This merchant already has a rule. Edit the existing rule instead.';
+              return single(section, old, { merchant_name, category_id });
+            }
+            const keyword = v.match.trim(), type = v.type;
+            if (type === 'between' && +v.high < +v.low) return 'The upper amount must be at least the lower amount.';
+            const amount_condition = type === 'any' ? { type } : type === 'between' ? { type, min: +v.low, max: +v.high } : { type, value: +v.low };
+            if (active(section).some(r => r !== rule && r.keyword.trim().toLowerCase() === keyword.toLowerCase() && Object.entries(amount_condition).every(([k,val]) => condition(r)[k] === val))) return 'This keyword and amount already have a rule.';
+            return single(section, rule, { keyword, amount_condition, category_id });
+          }, 'Save rule', rule && (() => single(section, rule, null)));
+        if (!merchant) {
+          const update = () => {
+            for (const key of ['low','high']) {
+              const node = form.elements[key];
+              node.required = key === 'low' ? form.elements.type.value !== 'any' : form.elements.type.value === 'between';
+              node.closest('.form-field').hidden = !node.required;
+            }
+          };
+          form.elements.type.onchange = update;
+          update();
+        } else if (!rule) form.oninput = () => {
+          const key = merchantKey(form.elements.match.value, choices.find(c => c.id === form.elements.category.value)?.transfer);
+          form.querySelector('#merchant-match').textContent = key ? 'Matches merchant name “' + key + '” after bank details are removed.' : '';
+        };
+      }, 'Add rule');
+  } else if (section === 'expenses') {
+    const options = choices.filter(c => !c.transfer && !c.income);
+    const selected = key => options.find(c => c.id === String(prefs[key]).toLowerCase())?.id || options.find(c => c.slug === 'personal')?.id || (!live && options[0]?.id);
+    editor('Expense handling', '<p class="subtle">Choose household defaults for new payments. Your rules take priority.</p>' +
+      (options.length ? select('Payments to people · Venmo, Zelle, Cash App', 'people', selected(keys.people), options) +
+      select('Cash withdrawals · ATM', 'cash', selected(keys.cash), options) : '') +
+      toggle('Count investments as spending', 'investments', prefs[keys.investments]), async v => {
+        const edits = [];
+        for (const key of ['people', 'cash']) if (v[key] && v[key] !== selected(keys[key])) edits.push(preference(keys[key], live ? v[key].toUpperCase() : v[key]));
+        if (!!v.investments !== !!prefs[keys.investments]) edits.push(preference(keys.investments, !!v.investments));
+        if (!edits.length) return 'These settings are already saved.';
+        return { changes: { user_preferences: await Promise.all(edits) } };
+      }).querySelectorAll('select').forEach(node => { if (!node.value) node.required = false; });
+  } else if (section === 'trends') {
+    const ids = new Set((prefs[keys.trends] || []).map(id => String(id).toLowerCase()));
+    list('Trends exclusions', 'Hide a transaction from household Trends or show it again. It stays in Activity and Home.',
+      rows.filter(tx => !tx.transfer && !tx.excluded).sort((a,b) => Number(b.trendExcluded) - Number(a.trendExcluded) || b.date.localeCompare(a.date)),
+      tx => [tx.merchant, `${tx.date} · ${exactMoney(tx.cents)} · ${tx.trendExcluded ? 'Hidden' : 'Visible'}`],
+      tx => editor(tx.trendExcluded ? 'Show in Trends?' : 'Hide from Trends?', `<p>${esc(tx.merchant)} · ${esc(tx.date)} · ${exactMoney(tx.cents)}</p>`, async () => {
+        const next = new Set(ids);
+        if (tx.trendExcluded) next.delete(tx.id.toLowerCase()); else next.add(tx.id.toLowerCase());
+        return { changes: { user_preferences: [await preference(keys.trends, [...next].map(id => live ? id.toUpperCase() : id))] } };
+      }, tx.trendExcluded ? 'Show in Trends' : 'Hide from Trends'));
+  } else if (section === 'deleted') {
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 30);
+    list('Recently Deleted', 'Recover transactions during the 30-day recovery window. Permanent deletion affects the whole household.', store.transactions.filter(row => !(Date.parse(row.deleted_date) < cutoff)),
+      ({ display: tx, deleted_date }) => [tx.merchant, `${tx.date} · ${exactMoney(tx.cents)} · Deleted ${deleted_date?.slice(0,10) || 'recently'}`], row => {
+        const detail = `<p>${esc(row.display.merchant)} · ${esc(row.display.date)} · ${exactMoney(row.display.cents)}</p>`;
+        const form = editor('Recover transaction', detail + '<button type="button" class="button danger" id="purge-setting">Delete forever…</button>',
+          () => single('transactions', row, restoreData(row)), 'Restore transaction');
+        form.querySelector('#purge-setting').onclick = () => editor('Delete forever?', detail + '<p class="note">This transaction will be permanently removed for everyone in your household. You can’t undo this.</p>',
+          () => single('transactions', row, null, true), 'Delete forever');
+      });
+  }
+}
+
 function settings() {
   const live = state.liveData, profile = live?.profile;
-  const name = live ? profile.user.display_name || 'Add your name' : 'Sample account';
+  const name = live ? profile.user.display_name || 'Add your name' : sampleSettings.name;
   const initials = initialsFor(name);
   const badge = planBadge(live?.billing);
+  const setting = (key, icon, label, detail) => settingsRow(icon, label, detail, `data-setting="${key}"`);
   const banks = live ? [...new Map(live.bankAccounts.map(account => [account.itemId, account.institution])).values()] : ['First Horizon', 'Apex Card'];
   main.innerHTML = `<div class="settings-stack"><button class="card profile-card" data-action="manage-account"><span class="avatar" aria-hidden="true">${esc(initials)}</span><span><strong>${esc(name)}</strong><small>Account, plan, and household</small><span class="plan-badge">${icon(badge.glyph)}${badge.label}</span></span>${chevron}</button>
-<div class="settings-columns"><div class="settings-column"><div class="section-label">EXPERIENCE</div><section class="card settings-card">${settingsRow(state.theme === 'light' ? 'moon' : 'sun', 'Appearance', `${state.theme === 'light' ? 'Light' : 'Dark'} · choose how Averlen looks in this browser`, 'data-theme-action')}</section>
+<div class="settings-columns"><div class="settings-column"><div class="section-label">PROFILE &amp; APPEARANCE</div><section class="card settings-card">${setting('profile', 'family', 'Profile name', 'Change the name your household sees')}${settingsRow(state.theme === 'light' ? 'moon' : 'sun', 'Appearance', `${state.theme === 'light' ? 'Light' : 'Dark'} · choose how Averlen looks in this browser`, 'data-theme-action')}</section>
 <div class="section-label">HOUSEHOLD</div><section class="card settings-card">${settingsRow('family', 'Household', live ? `${profile.members.length} member${profile.members.length === 1 ? '' : 's'} · ${profile.household.is_owner ? 'see who’s in it, remove someone or cancel an invite' : 'see who’s in it'}` : 'Sample account · solo household', 'data-action="household"')}</section>
-<div class="section-label">MONEY &amp; DATA</div><section class="card settings-card">${settingsRow('bank', 'Connected banks', live && live.banksUnavailable ? 'Couldn’t load bank connections right now' : banks.length ? `${banks.length} connected · ${esc(banks.slice(0, 2).join(', '))}${banks.length > 2 ? '…' : ''}` : 'No banks connected', 'data-action="banks-info"')}${settingsRow('activity', 'Categories', `${categories.length} categories · labels used across Activity and Trends`, 'data-action="categories-info"')}${settingsRow('arrowOut', 'Export your data', 'Download a portable copy of your saved records', 'data-action="manage-account"')}${live ? '' : settingsRow('repeat', 'Reset sample changes', 'Restore the original transactions, accounts, and plans', 'data-action="reset-sample"')}</section></div>
-<div class="settings-column"><div class="section-label">SECURITY &amp; SUPPORT</div><section class="card settings-card">${settingsRow('shield', 'Saved data & account', 'Export, manage your plan, or delete your account', 'data-action="manage-account"')}${askChoiceListed() ? settingsRow('spark', 'AI questions', 'See whether they’re on, or turn them off', 'data-action="ai-questions"') : ''}${settingsRow('doc', 'Privacy policy', 'See how Averlen handles your information', 'href="https://averlen.app/privacy.html" target="_blank" rel="noopener"')}${settingsRow('doc', 'Terms of service', 'Review the terms for using Averlen', 'href="https://averlen.app/terms.html" target="_blank" rel="noopener"')}${settingsRow('spark', 'Help & feedback', 'Share an idea or tell us what is not working', 'href="https://averlen.app/support.html" target="_blank" rel="noopener"')}${settingsRow('activity', live ? 'About web access' : 'About this preview', live ? 'What the website can and can’t do' : 'How the sample preview works', 'data-action="about"')}</section>
-<button class="button sign-out" data-action="logout">Sign out</button><p class="settings-footer">${live ? 'Averlen for the web · Read-only access to your saved records' : 'Averlen web preview · Sample data, resets on reload'}</p></div></div></div>`;
+<div class="section-label">MONEY &amp; DATA</div><section class="card settings-card">${settingsRow('bank', 'Connected banks', live && live.banksUnavailable ? 'Couldn’t load bank connections right now' : banks.length ? `${banks.length} connected · ${esc(banks.slice(0, 2).join(', '))}${banks.length > 2 ? '…' : ''}` : 'No banks connected', 'data-action="banks-info"')}${setting('deleted', 'repeat', 'Recently Deleted', 'Restore a transaction or delete it forever')}${settingsRow('arrowOut', 'Export your data', 'Download a portable copy of your saved records', 'data-action="manage-account"')}${live ? '' : settingsRow('repeat', 'Reset sample changes', 'Restore the original transactions, accounts, and plans', 'data-action="reset-sample"')}</section>
+<div class="section-label account-label">ACCOUNT &amp; PRIVACY</div><section class="card settings-card">${settingsRow('shield', 'Saved data & account', 'Review your plan and saved data', 'data-action="manage-account"')}${askChoiceListed() ? settingsRow('spark', 'AI questions', 'See whether they’re on, or turn them off', 'data-action="ai-questions"') : ''}</section>
+<section class="card settings-card">${settingsRow('shield', 'Delete account', 'Review what will be permanently removed', 'data-action="delete-account"')}</section>
+<button class="button sign-out" data-action="logout">Sign out</button><p class="settings-footer">${live ? 'Averlen for the web' : 'Averlen web preview · Sample data, resets on reload'}</p></div>
+<div class="settings-column"><div class="section-label transaction-label">TRANSACTIONS</div><section class="card settings-card">
+${setting('categories', 'activity', 'Categories', 'Add categories or edit their names and colors')}
+${setting('merchant_rules', 'bank', 'Merchant rules', 'Assign a category to a merchant')}
+${setting('transaction_rules', 'repeat', 'Transaction rules', 'Match keywords and amounts')}
+${setting('expenses', 'settings', 'Expense handling', 'Payments to people, cash withdrawals, and investments')}
+${setting('trends', 'trends', 'Trends exclusions', 'Hide or show transactions in Trends')}</section>
+<div class="section-label">SUPPORT</div><section class="card settings-card">${settingsRow('doc', 'Privacy policy', 'See how Averlen handles your information', 'href="https://averlen.app/privacy.html" target="_blank" rel="noopener"')}${settingsRow('doc', 'Terms of service', 'Review the terms for using Averlen', 'href="https://averlen.app/terms.html" target="_blank" rel="noopener"')}${settingsRow('spark', 'Help & feedback', 'Share an idea or tell us what is not working', 'href="https://averlen.app/support.html" target="_blank" rel="noopener"')}${settingsRow('activity', live ? 'About web access' : 'About this preview', live ? 'What the website can and can’t do' : 'How the sample preview works', 'data-action="about"')}</section>
+</div></div></div>`;
 }
 // Household: who is in it, and for the owner, removing someone or cancelling
 // an invite. Read fresh from the server each time it opens. Inviting and
@@ -1004,15 +1234,16 @@ function confirmRemoveMember(member) {
     }
   });
 }
-function showSettingsInfo(kind) {
+function showSettingsInfo() {
   const live = state.liveData;
-  if (kind === 'categories') { openDialog('Categories', `<p class="subtle">The labels used across Activity and Trends.${live ? ' Edit names, colors, and rules in the iPhone or iPad app.' : ''}</p>${categories.map(category => `<div class="definition"><span class="category-chip"><span class="swatch" style="background:${category.color}"></span>${esc(category.name)}</span><strong>${category.excluded ? 'Excluded from totals' : category.transfer ? 'Transfers' : category.income ? 'Income' : 'Spending'}</strong></div>`).join('')}`); return; }
   if (!live) { openDialog('Connected banks', '<p class="subtle">The sample connects to two fictional institutions, First Horizon and Apex Card. No real bank is connected in this preview.</p>'); return; }
   const byItem = new Map(); for (const account of live.bankAccounts) { if (!byItem.has(account.itemId)) byItem.set(account.itemId, { name: account.institution, accounts: [] }); byItem.get(account.itemId).accounts.push(account); }
   openDialog('Connected banks', `${live.banksUnavailable ? '<p class="preview-note">Bank connections couldn’t be loaded right now. Your saved records are unaffected.</p>' : byItem.size ? [...byItem.values()].map(bank => `<h3 class="dialog-subhead">${esc(bank.name)}</h3>${bank.accounts.map(account => `<div class="definition"><span>${esc(account.name)}${account.mask ? ` ••${esc(account.mask)}` : ''}</span><strong>${esc(bankGroup[account.type])}</strong></div>`).join('')}`).join('') : '<p class="subtle">No banks are connected to your household.</p>'}<p class="note">Connect, reconnect, or remove banks in the iPhone or iPad app. The website only reads balances.</p>`);
 }
 
 function resetSample() {
+  sampleSettings = freshSampleSettings();
+  categories.splice(0, categories.length, ...originalCategories.map(c => ({ ...c })));
   rows.splice(0, rows.length, ...makeDemo(today));
   wealthAccounts.splice(0, wealthAccounts.length, ...sampleAccounts());
   Object.assign(state, samplePlanning()); state.query = ''; state.category = ''; state.type = '';
@@ -1097,7 +1328,7 @@ function openDialog(title, body) {
   else document.querySelector('#close-dialog').focus();
 }
 function openAbout() {
-  if (isLivePage) { openDialog('Averlen on the web', '<p class="subtle">Your saved Averlen records are available here using your existing account. Financial records are read-only here. You can also manage your AI sharing choice, ask questions where available, export records and request account deletion. Bank refresh, editing, and planning changes remain in the iPhone or iPad app.</p><p class="note">Account deletion and data export use the same server permissions as the app and require you to confirm your identity.</p>'); return; }
+  if (isLivePage) { openDialog('Averlen on the web', '<p class="subtle">Your saved Averlen records are available here using your existing account. Manage categories, rules, and deleted transactions in Settings. You can also manage your AI sharing choice, ask questions where available, export records and request account deletion. Bank refresh, transaction entry, and planning changes remain in the iPhone or iPad app.</p><p class="note">Account deletion and data export use the same server permissions as the app and require you to confirm your identity.</p>'); return; }
   openDialog('Averlen for the web', `<p class="subtle">Explore Home, Activity, Trends, Wealth, and account management using synthetic data. Sample changes reset on reload.</p><p class="note">Live sign-in, bank access, and actual account deletion are not connected. The login screen and deletion sequence demonstrate those flows without asking for real credentials.</p><div class="button-row">${state.session ? '<a href="#settings" class="button">Preview settings</a><a href="#account" class="button">Account management</a>' : '<button class="button primary" data-action="start-demo">Explore sample account</button>'}</div>`);
 }
 
@@ -1196,7 +1427,7 @@ export function attachLiveConnection(configuration, factory, message) {
         queueMicrotask(() => { if (state.ask.consent === 'unknown') void loadAskConsent({ quiet: true }); });
       }
       updateMonths();
-      document.querySelector('.preview-banner>span').textContent = state.session ? 'Saved records · Read-only web access' : 'Averlen for the web';
+      document.querySelector('.preview-banner>span').textContent = state.session ? 'Saved records · Web access' : 'Averlen for the web';
       // Render the login form once. A queued hashchange could otherwise
       // replace it after the user has already started typing.
       if (['deleted', 'deletion-unconfirmed'].includes(event.phase) || (event.phase === 'signed-out' && endingSession)) {
@@ -1229,7 +1460,7 @@ async function turnOffAskAnyway() {
 const appStoreURL = 'https://apps.apple.com/us/app/averlen/id6792603482';
 // First thing a new visitor reads: the website can't create accounts.
 function webNotice() {
-  return `<section class="web-notice" aria-labelledby="web-notice-title"><strong id="web-notice-title">Averlen is an iPhone and iPad app.</strong><p>For existing members, financial records are read-only here. You can also manage your AI sharing choice, ask questions where available, export your data and delete your account. Editing, bank connections, and subscriptions happen in the app.</p><p><strong>New here?</strong> Create your account in the iPhone or iPad app. Available on the U.S. App Store.</p><div class="web-notice-actions"><a class="button primary" href="${appStoreURL}" target="_blank" rel="noopener">Download the app ↗</a><a class="button" href="../preview/">Explore sample preview</a></div></section>`;
+  return `<section class="web-notice" aria-labelledby="web-notice-title"><strong id="web-notice-title">Averlen is an iPhone and iPad app.</strong><p>Existing members can review records and manage settings here. You can also manage your AI sharing choice, ask questions where available, export your data and delete your account. Transaction entry, bank connections, and subscriptions happen in the app.</p><p><strong>New here?</strong> Create your account in the iPhone or iPad app. Available on the U.S. App Store.</p><div class="web-notice-actions"><a class="button primary" href="${appStoreURL}" target="_blank" rel="noopener">Download the app ↗</a><a class="button" href="../preview/">Explore sample preview</a></div></section>`;
 }
 function liveLogin() {
   const available = Boolean(liveConfiguration?.enabled && liveConnection);
@@ -1256,7 +1487,7 @@ function liveLogin() {
 function liveAccount() {
   const data = state.liveData, profile = data.profile;
   const blocked = profile.household.is_owner && profile.members.length > 1;
-  main.innerHTML = `<p class="intro">Manage your Averlen account and saved records.</p><div class="grid"><section class="card">${header('Your account')}<div class="definition"><span>Name</span><strong>${esc(profile.user.display_name || 'Your account')}</strong></div><div class="definition"><span>Email</span><strong class="account-email">${esc(profile.user.email || 'Apple account')}</strong></div><div class="definition"><span>Household</span><strong>${esc(profile.household.name || 'Your household')}</strong></div><div class="definition"><span>Role</span><strong>${profile.household.is_owner ? 'Owner' : 'Member'} · ${profile.members.length} member${profile.members.length === 1 ? '' : 's'}</strong></div><div class="button-row"><button class="button" data-action="export-sample">Export my data</button><button class="button" data-action="logout">Sign out</button></div></section><section class="card">${header('Plan & access')}<p class="subtle">${data.billing.hasAccess ? 'Your household currently has access through its Averlen plan.' : 'An active plan was not confirmed. Your saved records, export, and account deletion remain available.'}</p><p class="note">Financial records are read-only here. Manage or restore purchases in the iPhone or iPad app. Deleting your account does not cancel an App Store subscription.</p><div class="button-row"><a class="button" href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noopener">Manage Apple subscription ↗</a></div></section><section class="card danger-zone full">${header('Delete account')}<p class="subtle">${blocked ? 'You own a shared household. Transfer ownership to your partner in the iPhone or iPad app before deleting your account. Their account and data must stay available.' : 'Your account and its Averlen data will be permanently deleted. Your identity must be confirmed first. Bank disconnection is queued by the server as part of deletion. A small record of AI question choices can remain (no questions, answers or amounts), including your ID in another member’s record even if you never chose. Each is normally removed two years after the choice, as the Privacy Policy explains.'}</p><div class="button-row"><button class="button danger" data-action="delete-account" ${blocked ? 'disabled' : ''}>${blocked ? 'Transfer ownership first' : 'Delete my account'}</button></div></section></div>`;
+  main.innerHTML = `<p class="intro">Manage your Averlen account and saved records.</p><div class="grid"><section class="card">${header('Your account')}<div class="definition"><span>Name</span><strong>${esc(profile.user.display_name || 'Your account')}</strong></div><div class="definition"><span>Email</span><strong class="account-email">${esc(profile.user.email || 'Apple account')}</strong></div><div class="definition"><span>Household</span><strong>${esc(profile.household.name || 'Your household')}</strong></div><div class="definition"><span>Role</span><strong>${profile.household.is_owner ? 'Owner' : 'Member'} · ${profile.members.length} member${profile.members.length === 1 ? '' : 's'}</strong></div><div class="button-row"><button class="button" data-action="export-sample">Export my data</button><button class="button" data-action="logout">Sign out</button></div></section><section class="card">${header('Plan & access')}<p class="subtle">${data.billing.hasAccess ? 'Your household currently has access through its Averlen plan.' : 'An active plan was not confirmed. Your saved records, export, and account deletion remain available.'}</p><p class="note">Manage or restore purchases in the iPhone or iPad app. Deleting your account does not cancel an App Store subscription.</p><div class="button-row"><a class="button" href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noopener">Manage Apple subscription ↗</a></div></section><section class="card danger-zone full">${header('Delete account')}<p class="subtle">${blocked ? 'You own a shared household. Transfer ownership to your partner in the iPhone or iPad app before deleting your account. Their account and data must stay available.' : 'Your account and its Averlen data will be permanently deleted. Your identity must be confirmed first. Bank disconnection is queued by the server as part of deletion. A small record of AI question choices can remain (no questions, answers or amounts), including your ID in another member’s record even if you never chose. Each is normally removed two years after the choice, as the Privacy Policy explains.'}</p><div class="button-row"><button class="button danger" data-action="delete-account" ${blocked ? 'disabled' : ''}>${blocked ? 'Transfer ownership first' : 'Delete my account'}</button></div></section></div>`;
 }
 async function liveSignOut() {
   try { await liveConnection?.signOut(); }
@@ -1313,6 +1544,8 @@ dialog.addEventListener('close', () => {
   dialog.querySelectorAll('input[type=password]').forEach(input => { input.value = ''; });
 });
 document.addEventListener('click', event => {
+  const setting = event.target.closest('[data-setting]')?.dataset.setting;
+  if (setting) { editSettings(setting); return; }
   const action = event.target.closest('[data-action]')?.dataset.action;
   if (action) {
     const actions = {
@@ -1329,7 +1562,7 @@ document.addEventListener('click', event => {
       'monthly-report': showMonthlyReport, 'coming-up': () => showComingUp('upcoming'), subscriptions: showSubscriptions,
       retirement: showRetirement, debt: showDebt, ownership: showOwnership,
       household: () => { void showHousehold(); },
-      about: openAbout, 'banks-info': () => showSettingsInfo('banks'), 'categories-info': () => showSettingsInfo('categories'),
+      about: openAbout, 'banks-info': () => showSettingsInfo(),
       'add-account': () => showManualAccount(), 'delete-account': showDeletion, 'export-sample': exportSample,
       'reset-password-info': () => openDialog('Reset your password', '<p class="subtle">The live website will send a reset link to the email on your Averlen account. Email delivery is not connected in this preview, and no message has been sent.</p>'),
     };

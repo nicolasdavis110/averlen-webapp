@@ -74,6 +74,15 @@ export function normalizeSnapshot(profile, billing, payload) {
   const trendExcludedIds = new Set(trendExclusions.map(id => String(id).toLowerCase()));
   const includeInvestments = preferences.get('candor_include_investments') === true;
   const purges = new Set(rows(changes.transaction_purges || []).map(row => row.id));
+  const editableKeys = new Set(['candor_p2p_category_id', 'candor_atm_category_id', 'candor_include_investments', 'candor_trends_excluded_ids']);
+  const settings = {
+    categories: categoryRows,
+    merchant_rules: rows(changes.merchant_rules || []).filter(row => belongs(row, householdId)),
+    transaction_rules: rows(changes.transaction_rules || []).filter(row => belongs(row, householdId)),
+    user_preferences: (changes.user_preferences || []).filter(row => editableKeys.has(row.pref_key)),
+    preferences: Object.fromEntries([...preferences].filter(([key]) => editableKeys.has(key))),
+    transactions: [],
+  };
   let needsUncategorized = false;
   // One unreadable transaction (a bad date or amount) used to blank the whole
   // web app. Skip it and count it instead. Rows from another household, and a
@@ -107,6 +116,12 @@ export function normalizeSnapshot(profile, billing, payload) {
       trendExcluded: trendExcludedIds.has(row.id.toLowerCase()), note: text(row.note), logo: plaidLogo(row.merchant_logo_url),
     };
   }
+  for (const row of changes.transactions) {
+    if (!row.is_deleted || purges.has(row.id)) continue;
+    try { settings.transactions.push({ ...row, display: transactionFromRow(row) }); }
+    catch { skippedTransactions++; }
+  }
+  settings.transactions.sort((a, b) => Date.parse(b.deleted_date) - Date.parse(a.deleted_date));
   if (needsUncategorized) categories.push({ id: 'uncategorized', name: 'Uncategorized', color: '#6C6E73', icon: 'bag' });
   const accounts = rows(changes.manual_accounts).filter(row => belongs(row, householdId) && !flag(row.is_deleted)).map(row => ({
     id: row.id, name: text(row.name) || 'Manual account', cents: flag(row.is_asset) ? cents(row.balance) : Math.abs(cents(row.balance)),
@@ -136,7 +151,7 @@ export function normalizeSnapshot(profile, billing, payload) {
   }
   return {
     profile, billing: { hasAccess: billing.has_access === true, status: text(billing.status), expiresAt: billing.access_expires_at || null, isPurchaser: billing.is_purchaser === true ? true : billing.is_purchaser === false ? false : null, productId: text(billing.product_id), trialEndsAt: billing.trial_ends_at || null },
-    transactions, skippedTransactions, categories, accounts, history: [...historyByDate.values()].sort((a, b) => a.date.localeCompare(b.date)), householdId,
+    settings, transactions, skippedTransactions, categories, accounts, history: [...historyByDate.values()].sort((a, b) => a.date.localeCompare(b.date)), householdId,
     // Planning blobs are parsed by preview/planning.js, which rejects any
     // shape the app itself would not accept.
     plans: {

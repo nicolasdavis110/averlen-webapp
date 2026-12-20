@@ -448,6 +448,17 @@ b.status-onTrack { color: var(--green); } b.status-needsAttention { color: var(-
 .profile-card small { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
 .plan-badge { display: inline-flex; align-items: center; gap: 5px; margin-top: 10px; padding: 4px 8px; border-radius: 5px; background: var(--wash); color: var(--green); font-size: 10px; font-weight: 550; }
 .plan-badge svg { width: 12px; height: 12px; }
+.setting-list { max-height: 46vh; overflow-y: auto; }
+.setting-item { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 12px; text-align: left; padding: 14px 6px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); font-size: 13px; }
+.setting-item:hover { background: var(--wash); }
+.setting-item svg { width: 16px; flex-shrink: 0; color: var(--muted); }
+.setting-item small { display: block; color: var(--muted); margin-top: 5px; }
+.setting-item span, .profile-card strong, #settings-editor { overflow-wrap: anywhere; }
+#settings-editor label, .form-field:has(#setting-search) label { display: grid; min-width: 0; gap: 6px; }
+#settings-editor input[type=color] { padding: 4px; height: 44px; }
+#settings-editor .setting-toggle { display: flex; align-items: center; gap: 10px; font-size: 14px; margin: 20px 0; }
+.setting-toggle input { width: 18px; height: 18px; accent-color: var(--green); }
+.settings-row[data-action="delete-account"] strong { color: var(--negative); }
 .settings-card { padding: 2px 0; overflow: hidden; }
 .settings-row { width: 100%; display: grid; grid-template-columns: 36px minmax(0,1fr) 14px; align-items: center; gap: 14px; padding: 20px 24px; border: 0; background: none; color: var(--text); text-align: left; text-decoration: none; }
 .settings-row+.settings-row { border-top: 1px solid var(--line); }
@@ -582,6 +593,10 @@ dialog select, #delete-confirmation { width: 100%; }
   .home-layout { grid-template-columns: minmax(0,1fr); grid-template-areas: 'overview' 'attention' 'comingup' 'subs' 'categories' 'recent'; }
   .home-layout.no-attention { grid-template-areas: 'overview' 'comingup' 'subs' 'categories' 'recent'; }
   .grid, .wealth-layout, .settings-columns { grid-template-columns: minmax(0,1fr); }
+  .settings-column { display: contents; }
+  .settings-columns { gap: 20px; }
+  .settings-column > .account-label, .account-label ~ * { order: 2; }
+  .transaction-label + section ~ * { order: 1; }
   .home-categories .category-row { padding: 15px 0; }
   .home-recent .section-heading { margin-bottom: 16px; }
   .summary-strip { gap: 12px; }

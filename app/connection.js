@@ -1,5 +1,5 @@
-import { createIdleGuard } from './idle.js?v=45c7d0cf5d';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=45c7d0cf5d';
+import { createIdleGuard } from './idle.js?v=d0cbacaa2c';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=d0cbacaa2c';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -374,6 +374,43 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       return consentResult(result);
     },
     provider() { return auth.provider(auth.currentUser()); },
+    async saveSettings(expected, { name, changes }) {
+      const context = capture();
+      if (!snapshot || snapshot !== expected || busy) throw new ConnectionError('SESSION_CHANGED');
+      if (changes && !snapshot.billing.hasAccess) throw new ConnectionError('PLAN_REQUIRED');
+      if (changes && snapshot.recordsUnavailable) throw new ConnectionError('RECORDS_UNAVAILABLE');
+      busy = true;
+      try {
+        const device = await deviceId(context.user.uid);
+        const profile = await request('/api/auth/me', { context });
+        if (profile.user?.id !== expected.profile.user.id || profile.household?.id !== expected.householdId) {
+          throw new ConnectionError('HOUSEHOLD_CHANGED');
+        }
+        if (name) {
+          const result = await request('/api/auth/me', { context, method: 'PATCH', body: { display_name: name } });
+          if (result.user?.id !== profile.user.id || result.user.display_name !== name) throw new ConnectionError('SAVE_UNCONFIRMED');
+          profile.user.display_name = name;
+          const member = profile.members.find(row => row.id === profile.user.id);
+          if (member) member.display_name = name;
+          snapshot = { ...expected, profile };
+        } else {
+          const sent = Object.values(changes).flat();
+          const providerPurge = sent.some(item => item.purge_protocol === 2);
+          const result = await request(providerPurge ? '/api/sync/provider-purges' : '/api/sync/push', { context, method: 'POST',
+            body: { device_id: device, expected_household_id: expected.householdId, changes } });
+          if (!Array.isArray(result.rejected) || result.rejected.length || !Array.isArray(result.accepted) || result.accepted.length !== sent.length ||
+              !sent.every(item => result.accepted.some(ack => ack.id === item.id && ack.op === item.op && (!item.purge || ack.purged === true) &&
+                (!providerPurge || (result.provider_purge_protocol === 2 && ack.provider_purge_confirmed === true))))) {
+            throw new ConnectionError('SAVE_CONFLICT');
+          }
+          // Pull server versions again without initiating any new bank balance reads.
+          const payload = await request('/api/sync/pull?device_id=' + encodeURIComponent(device), { context });
+          const updated = normalizeSnapshot(profile, { household_id: expected.householdId }, payload);
+          snapshot = { ...expected, ...updated, billing: expected.billing, bankAccounts: expected.bankAccounts, banksUnavailable: expected.banksUnavailable };
+        }
+        onState({ phase: 'ready', data: snapshot });
+      } finally { busy = false; }
+    },
     async exportData(password = '') {
       const context = await reauthenticate(password);
       return request('/api/auth/export', { context, fresh: true });

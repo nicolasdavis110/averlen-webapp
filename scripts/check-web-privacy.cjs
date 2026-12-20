@@ -27,8 +27,27 @@ async function check(browser, width) {
           ...changes.transactions[0], id:'test-bill-'+month, merchant_name:'Synthetic Power',
           amount:i===2?25:20, date:'2026-'+month+'-01T18:00:00Z'
         }));
+        changes.transactions.push({ ...changes.transactions[0], id:'deleted', version:9, is_deleted:true, deleted_date:'2026-11-04', source:'manual' });
         let server = fakeServer(data);
-        window.fetch = (...args) => server.fetchImpl(...args);
+        window.fetch = async (url, options) => {
+          if (options.method === 'PATCH') {
+            Object.assign(data.profile.user, JSON.parse(options.body));
+            return Response.json(data.profile);
+          }
+          if (url.endsWith('/api/sync/push')) {
+            const accepted = [];
+            for (const [table, edits] of Object.entries(JSON.parse(options.body).changes)) {
+              for (const edit of edits) {
+                const existing = changes[table] || [];
+                changes[table] = existing.filter(r => r.id !== edit.id);
+                if (edit.data) changes[table].push({ ...edit.data, household_id:data.profile.household.id, version:edit.base_version+1 });
+                accepted.push({ id:edit.id, op:edit.op });
+              }
+            }
+            return Response.json({ accepted, rejected:[] });
+          }
+          return server.fetchImpl(url, options);
+        };
         window.testAuth = fakeAuth();
         window.switchTestAccount = () => {
           server = fakeServer(fixture({ suffix:'-second' }));
@@ -88,6 +107,72 @@ async function check(browser, width) {
     await page.evaluate(hash => { location.hash = hash; }, destination);
     await page.waitForSelector('html[data-page=' + destination + ']');
   }
+  const openSetting = key => page.click('[data-setting=' + key + ']');
+  const save = async () => {
+    await page.click('#settings-editor .primary');
+    await page.waitForSelector('#detail', { state:'hidden' });
+  };
+  for (const theme of ['dark','light']) {
+    if (theme === 'light') await page.click('.settings-row[data-theme-action]');
+    for (const hash of ['home','activity','trends','wealth','settings']) {
+      await page.evaluate(hash => { location.hash = hash; }, hash);
+      await page.waitForSelector('html[data-page=' + hash + ']');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    if (process.env.QA_SCREENSHOTS) await page.screenshot({ path:path.join(process.env.QA_SCREENSHOTS, 'av-settings-' + width + theme + '.png'), fullPage:true });
+  }
+  await page.click('.settings-row[data-theme-action]');
+  await openSetting('profile');
+  await page.fill('#settings-editor input', 'Test Person');
+  await save();
+  assert.match(await page.textContent('.profile-card'), /Test Person/);
+  await openSetting('categories');
+  await page.click('#new-setting');
+  await page.fill('input[name=name]', 'Books');
+  await save();
+  for (const key of ['merchant_rules','transaction_rules']) {
+    await openSetting(key);
+    await page.click('#new-setting');
+    await page.fill('input[name=match]', 'Book Shop #123');
+    if (key === 'transaction_rules') {
+      await page.selectOption('select[name=type]', 'between');
+      await page.fill('input[name=low]', '12.34');
+      await page.fill('input[name=high]', '18');
+    }
+    await page.selectOption('select[name=category]', { label:'Books' });
+    await save();
+    await openSetting(key);
+    assert.match(await page.textContent('.setting-list'), /Books/);
+    await page.click('.setting-item');
+    await page.click('#remove-setting');
+    await save();
+  }
+  await openSetting('expenses');
+  await page.selectOption('select[name=people]', 'groceries');
+  await page.selectOption('select[name=cash]', 'groceries');
+  await page.check('input[name=investments]');
+  await save();
+  await openSetting('trends');
+  await page.locator('.setting-item').first().click();
+  await save();
+  await openSetting('trends');
+  assert.match(await page.textContent('.setting-item'), /Hidden/);
+  await page.locator('.setting-item').first().click();
+  await save();
+  await openSetting('deleted');
+  await page.click('.setting-item');
+  await page.click('#purge-setting');
+  assert.match(await page.textContent('#dialog-title'), /Delete forever/);
+  await page.click('#close-dialog');
+  await openSetting('deleted');
+  await page.click('.setting-item');
+  await save();
+  await openSetting('deleted');
+  assert.match(await page.textContent('.setting-list'), /Nothing here/);
+  await page.click('#close-dialog');
+  await page.click('[data-action=delete-account]');
+  await page.waitForSelector('#confirm-delete');
+  await page.click('#close-dialog');
   await page.click('[data-action=logout]');
   await checkCleared();
   await login();
@@ -96,7 +181,7 @@ async function check(browser, width) {
   await dismiss.waitFor();
   await page.evaluate(() => {
     window.testAuth.signOut = async () => { throw Error('synthetic offline'); };
-    localStorage.setItem('averlen.web.lastActivity', String(Date.now() - 1800000));
+    localStorage.setItem('averlen.web.lastActivity', String(Date.now() - 24 * 60 * 60 * 1000));
     window.dispatchEvent(new Event('focus'));
   });
   await checkCleared();
