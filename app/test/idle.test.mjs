@@ -8,7 +8,8 @@ function memoryStorage() {
   const map = new Map();
   return { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k), map };
 }
-const initial = 10_000_000;
+const initial = 1_700_000_000_000; // a real-looking epoch, so initial - timeout stays positive
+const part = n => IDLE_TIMEOUT_MS * n / 30; // n thirtieths of the timeout
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function clock(storage = memoryStorage()) {
   let now = initial, expired = 0;
@@ -27,7 +28,7 @@ test('only a successful login starts the clock and only a timestamp is stored', 
   assert.equal(storage.map.size, 0);
 });
 
-test('at 30 minutes the first click locks once and later activity cannot restart a session', () => {
+test('at the timeout the first click locks once and later activity cannot restart a session', () => {
   const { idle, advance, expired, storage } = clock();
   idle.start(true);
   advance(IDLE_TIMEOUT_MS - 1); assert.equal(idle.check(), false);
@@ -50,14 +51,14 @@ test('a timer expires an inactive open tab without waiting for interaction', t =
 test('real activity keeps the session alive across tabs, reopening alone cannot extend it', () => {
   const { idle, activity, advance } = clock();
   idle.start(true);
-  for (let i = 0; i < 10; i++) { advance(20 * 60 * 1000); idle.touch(); assert.equal(idle.check(), false); }
-  advance(25 * 60 * 1000);
+  for (let i = 0; i < 10; i++) { advance(part(20)); idle.touch(); assert.equal(idle.check(), false); }
+  advance(part(25));
   const other = createIdleGuard({ ...activity, onExpire() {} });
   assert.equal(other.start(), true);
   other.touch();
-  advance(10 * 60 * 1000); assert.equal(idle.check(), false);
+  advance(part(10)); assert.equal(idle.check(), false);
   other.stop(); assert.equal(other.start(), true);
-  advance(20 * 60 * 1000); assert.equal(other.check(), true);
+  advance(part(20)); assert.equal(other.check(), true);
   idle.stop();
 });
 

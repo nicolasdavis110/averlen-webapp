@@ -19,7 +19,7 @@ an isolated checkout of that exact commit and contains no runtime secrets.
 - Existing Firebase accounts only. Email/password and Apple adapter methods;
   no registration, automatic account linking, or subscription purchase.
 - SDK authentication persists across restarts, as the product requires, but
-  `idle.js` signs out after 30 minutes without activity, also when a closed tab
+  `idle.js` signs out after 24 hours without activity, also when a closed tab
   is reopened later. A missing, invalid, future or expired timestamp blocks
   restoration before any financial request. Reloading and switching tabs do
   not renew the clock. The browser locks locally before SDK sign-out finishes.

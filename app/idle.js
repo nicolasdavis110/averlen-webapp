@@ -1,6 +1,6 @@
 // Only an explicit, successful sign-in can start a new inactivity window.
 // Restoring Firebase auth or reloading a tab must not extend that window.
-export const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+export const IDLE_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 export const ACTIVITY_KEY = 'averlen.web.lastActivity';
 const WRITE_EVERY_MS = 30 * 1000;
 
