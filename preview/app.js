@@ -1,10 +1,10 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=fada8b28e0';
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=fada8b28e0';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=fada8b28e0';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=fada8b28e0';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=fada8b28e0';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=fada8b28e0';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=fada8b28e0';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=6dde777e09';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=6dde777e09';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=6dde777e09';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=6dde777e09';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=6dde777e09';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=6dde777e09';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=6dde777e09';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -458,7 +458,7 @@ function openAsk() {
   refreshAskLimit();
   openDialog('Ask Averlen', `<div class="ask-card" id="ask-card">
     <form class="ask-form" id="ask-form" novalidate hidden><label id="ask-label" class="sr-only" for="ask-input">Ask about your money</label>
-    <p class="ask-note" id="ask-note">AI can make mistakes. Check figures before relying on them. This is general information only. Claude may receive recent questions, request details and limited results such as whether spending rose or fell. Clear the conversation to start fresh.</p>
+    <p class="ask-note" id="ask-note">AI can make mistakes. Check figures before relying on them. This is general information only. Claude may receive recent questions, request details and summaries of income, spending and cash flow. Clear the conversation to start fresh.</p>
     <div class="ask-row"><input id="ask-input" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" spellcheck="false" aria-describedby="ask-note" placeholder="${askPlaceholder(a)}" ${a.busy ? 'readonly' : ''} ${a.capped || a.off ? 'disabled' : ''}><button class="button primary" type="submit" ${askLocked(a) ? 'disabled' : ''}>${a.busy ? 'Asking…' : 'Ask'}</button></div></form>
     <div class="ask-examples" id="ask-examples" aria-label="Example questions. Choosing one asks it straight away."></div>
     <div class="ask-status" id="ask-status" role="status" aria-live="polite"></div>
@@ -483,7 +483,7 @@ function prepareAskTerms(card, a) {
   if (!terms) {
     const paragraphs = notice.querySelectorAll('p:not(.ask-consent-title)');
     notice.querySelector('.ask-consent-title').insertAdjacentHTML('afterend', `
-      <p>Claude writes explanations and may receive limited results, like whether spending rose or fell. Averlen calculates the figures and keeps transaction rows and calculated amounts private from Claude. Everyone in your household must agree.</p>
+      <p>Claude can explain your household’s income, spending and cash flow using totals and monthly summaries. Averlen keeps transaction rows and account balances private from Claude. Everyone in your household must agree.</p>
       <details><summary>Read AI question terms</summary></details>
       <label class="ask-agree"><input type="checkbox" autocomplete="off" disabled> I agree to the AI question terms</label>`);
     terms = notice.querySelector('details');

@@ -494,9 +494,9 @@ test('only complete plain-text calculation details for an answer are retained', 
   const { connection } = await setup(data);
   const read = async () => (await connection.ask('Question')).details;
   assert.deepEqual(await read(), ['One', 'Two']);
-  reply.details = Array(6).fill('x'.repeat(300));
+  reply.details = Array(12).fill('x'.repeat(300));
   assert.deepEqual(await read(), reply.details);
-  for (const details of [undefined, null, [], 'One', ['One', 2], ['One', ' '], [{}], ['x'.repeat(301)], Array(7).fill('One')]) {
+  for (const details of [undefined, null, [], 'One', ['One', 2], ['One', ' '], [{}], ['x'.repeat(301)], Array(13).fill('One')]) {
     reply.details = details;
     assert.deepEqual(await read(), []);
   }

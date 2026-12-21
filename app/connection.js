@@ -1,6 +1,6 @@
-import { MAX_HISTORY } from '../preview/conversation.js?v=fada8b28e0';
-import { createIdleGuard } from './idle.js?v=fada8b28e0';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=fada8b28e0';
+import { MAX_HISTORY } from '../preview/conversation.js?v=6dde777e09';
+import { createIdleGuard } from './idle.js?v=6dde777e09';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=6dde777e09';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -34,7 +34,7 @@ export function answerBlocks(blocks) {
 // is invalid, omit the optional disclosure rather than dropping or clipping it.
 function calculationDetails(result) {
   const { details } = result;
-  if (result.outcome !== 'answered' || !Array.isArray(details) || details.length > 6 ||
+  if (result.outcome !== 'answered' || !Array.isArray(details) || details.length > 12 ||
       !details.every(line => typeof line === 'string' && line.trim() && line.length <= 300)) return [];
   return details.map(line => line.trim());
 }
