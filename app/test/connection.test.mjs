@@ -526,3 +526,22 @@ test('editable lookup drafts are bounded, require a valid context and never trav
   assert.ok(!JSON.stringify(server.requests).includes('Local Works'));
   connection.dispose();
 });
+
+test('planning shortcuts accept only supported steps on successful answers', async () => {
+  const data = fixture();
+  const reply = { answer: 'Example', outcome: 'answered', nextStep: 'retirement' };
+  data.ask = () => ({ status: 200, body: reply });
+  const { connection } = await setup(data);
+  const read = async () => (await connection.ask('Planning')).nextStep;
+  assert.equal(await read(), 'retirement');
+  reply.nextStep = 'cash_flow';
+  assert.equal(await read(), 'cash_flow');
+  for (const value of ['arbitrary', ['retirement'], false, null]) {
+    reply.nextStep = value;
+    assert.equal(await read(), undefined);
+  }
+  reply.nextStep = 'retirement';
+  reply.outcome = 'advice';
+  assert.equal(await read(), undefined);
+  connection.dispose();
+});

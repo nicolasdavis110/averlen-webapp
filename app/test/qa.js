@@ -55,6 +55,8 @@ data.ask = async ({ question, revision: pageRevision, history = [], context = ''
   if (askMode === 'off') return { status: 503, body: { code: 'AI_QUESTIONS_OFF' } };
   if (askMode === 'fail') return { status: 502, body: { code: 'QUESTION_FAILED' } };
   if (stopOnce) { stopOnce = false; return { status: 428, body: { code: 'AI_SHARING_CHANGED', may_have_sent: true } }; }
+  if (question === 'Retirement plan') return { status: 200, body: { outcome: 'answered', answer: 'Projected savings are an estimate.', nextStep: 'retirement' } };
+  if (question === 'Major purchase') return { status: 200, body: { outcome: 'answered', answer: 'Compare the change in monthly expenses.', nextStep: 'cash_flow' } };
   if (question === 'No scope') return { status: 200, body: { outcome: 'clarify', answer: 'Which month do you mean?' } };
   // "biggest" produces rows with markup that must be treated as plain text.
   const blocks = /biggest/i.test(question) ? [[{ t: 'p', text: 'Your biggest category in Oct 2026 was “Housing” ($1,650.00, 60.9% of spending).' }],

@@ -24,5 +24,5 @@ export function contextFor(turns) {
 }
 
 export function forgetConversation(a) {
-  Object.assign(a, { turns: [], laid: null, details: [], context: '', editQuestion: '', outcome: '', draft: '', question: '', answer: '', warnings: [], expires: 0 });
+  Object.assign(a, { turns: [], laid: null, details: [], context: '', editQuestion: '', nextStep: '', outcome: '', draft: '', question: '', answer: '', warnings: [], expires: 0 });
 }

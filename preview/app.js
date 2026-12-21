@@ -1,10 +1,10 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=4497fe4d52';
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=4497fe4d52';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=4497fe4d52';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=4497fe4d52';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=4497fe4d52';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=4497fe4d52';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=4497fe4d52';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=9d36db5132';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=9d36db5132';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=9d36db5132';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=9d36db5132';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=9d36db5132';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=9d36db5132';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=9d36db5132';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -108,7 +108,7 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // off still works while busy). revision: the household's approval the page
 // last read, sent with each question. stopped: what happened to a question
 // that was stopped, kept on screen until the next question or turning on.
-const freshAsk = () => ({ turns: [], expires: 0, draft: '', question: '', answer: '', laid: null, details: [], context: '', editQuestion: '', outcome: '', warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', checked: false, available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
+const freshAsk = () => ({ turns: [], expires: 0, draft: '', question: '', answer: '', laid: null, details: [], context: '', editQuestion: '', nextStep: '', outcome: '', warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', checked: false, available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
 const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
@@ -431,9 +431,15 @@ function askStatusHtml(a) {
   // Clear: done with this answer (or message). Only the page forgets it; nothing is sent.
   const edit = a.answer && a.editQuestion && !askLocked(a)
     ? `<button type="button" class="ask-turn-off" data-ask-edit ${a.draft ? 'disabled' : ''}>Edit last lookup</button>` : '';
+  let step = '';
+  if (a.answer && a.nextStep === 'retirement') {
+    step = '<button type="button" class="ask-example" data-action="retirement">Open retirement plan</button>';
+  } else if (a.answer && a.nextStep === 'cash_flow' && !askLocked(a)) {
+    step = `<button type="button" class="ask-example" data-ask-cash-flow ${a.draft ? 'disabled' : ''}>Draft a cash flow question</button>`;
+  }
   const clear = !a.busy && (a.answer || a.error || a.stopped)
     ? `<div class="ask-clear-row">${edit}<button type="button" class="ask-turn-off" data-ask-clear>Clear conversation</button></div>` : '';
-  return `${askStoppedHtml(a)}${history}${result}${askErrorHtml(a)}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}${clear}`;
+  return `${askStoppedHtml(a)}${history}${result}${step}${askErrorHtml(a)}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}${clear}`;
 }
 // Turning off is offered whenever it could matter: on, waiting, a saved yes
 // that no longer counts, when the page couldn't check, and while a question
@@ -633,7 +639,7 @@ async function submitQuestion() {
   // turning off (which takes the next number) drops whatever this returns.
   const seq = ++a.seq;
   const current = () => state.liveData === data && a.seq === seq;
-  Object.assign(a, { busy: true, question, answer: '', editQuestion: '', outcome: '', warnings: [], details: [], error: '', notice: '', stopped: '' });
+  Object.assign(a, { busy: true, question, answer: '', editQuestion: '', nextStep: '', outcome: '', warnings: [], details: [], error: '', notice: '', stopped: '' });
   redrawAsk();
   try {
     touchConversation(a);
@@ -646,7 +652,7 @@ async function submitQuestion() {
     // Retain only the latest token, including a missing one. A refusal or a
     // new subject must never resurrect the previous financial scope.
     Object.assign(a, {
-      context: result.context, editQuestion: result.editQuestion, outcome: result.outcome, answer: result.answer, details: result.details,
+      context: result.context, editQuestion: result.editQuestion, nextStep: result.nextStep, outcome: result.outcome, answer: result.answer, details: result.details,
       laid: result.blocks ? { answer: result.answer, blocks: result.blocks } : null, warnings: result.warnings, draft: '',
     });
     a.turns.push({ question, preferBrief, outcome: a.outcome, details: a.details, answer: a.answer, warnings: a.warnings, laid: a.laid });
@@ -1647,12 +1653,14 @@ document.addEventListener('click', event => {
     if (location.hash === '#activity') { state.route = 'activity'; render(); } else location.hash = 'activity';
     return;
   }
-  if (event.target.closest('[data-ask-edit]')) {
+  const cashFlow = event.target.closest('[data-ask-cash-flow]');
+  if (cashFlow || event.target.closest('[data-ask-edit]')) {
     expireConversation();
     const a = state.ask;
-    if (askLocked(a) || a.draft || !a.editQuestion || !a.context) return;
+    if (askLocked(a) || a.draft) return;
+    if (cashFlow ? a.nextStep !== 'cash_flow' : !a.editQuestion || !a.context) return;
     // Fill the normal composer. Only the user's next Ask sends a question.
-    a.draft = a.editQuestion;
+    a.draft = cashFlow ? 'How much did I have left after expenses last month?' : a.editQuestion;
     a.focus = 'input';
     touchConversation(a);
     redrawAsk();
@@ -1723,7 +1731,7 @@ document.addEventListener('submit', event => {
   void submitQuestion();
 });
 document.addEventListener('input', event => { if (event.target.id === 'ask-input') { if (state.ask.expires && Date.now() >= state.ask.expires) { expireConversation(); return; } state.ask.draft = event.target.value;
-    const edit = dialog.querySelector('[data-ask-edit]');
+    const edit = dialog.querySelector('[data-ask-edit], [data-ask-cash-flow]');
     if (edit) edit.disabled = Boolean(state.ask.draft);
     touchConversation(state.ask); } });
 function route(sessionChanged = false) {

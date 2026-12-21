@@ -1,6 +1,6 @@
-import { MAX_HISTORY } from '../preview/conversation.js?v=4497fe4d52';
-import { createIdleGuard } from './idle.js?v=4497fe4d52';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=4497fe4d52';
+import { MAX_HISTORY } from '../preview/conversation.js?v=9d36db5132';
+import { createIdleGuard } from './idle.js?v=9d36db5132';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=9d36db5132';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -371,6 +371,8 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         return {
           answer: answer.slice(0, 4000), blocks: answerBlocks(result.blocks), warnings, details: calculationDetails(result),
           outcome: outcomes.has(result.outcome) ? result.outcome : '',
+          ...(result.outcome === 'answered' && ['retirement', 'cash_flow'].includes(result.nextStep)
+            ? { nextStep: result.nextStep } : {}),
           context: validContext(result.context) ? result.context : '',
           editQuestion: validContext(result.context) && ['answered','clarify','cannot_answer'].includes(result.outcome) &&
             typeof result.editQuestion === 'string' && result.editQuestion.length <= 300 &&
