@@ -454,6 +454,9 @@ test('only a boolean brevity flag is added, never earlier details or refusal cou
   assert.equal(server.requests.at(-1).body.brief,true);
   assert.equal(server.requests.at(-1).body.refusals,undefined);
   assert.equal(server.requests.at(-1).body.details,undefined);
+  await connection.ask('One sentence?',{concise:true});
+  assert.equal(server.requests.at(-1).body.concise,true);
+  assert.equal(server.requests.at(-1).body.brief,undefined);
   await connection.ask('Total?',{brief:'private',refusals:['private']});
   assert.equal(server.requests.at(-1).body.brief,undefined);
   assert.equal(server.requests.at(-1).body.refusals,undefined);

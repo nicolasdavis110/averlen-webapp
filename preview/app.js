@@ -1,10 +1,10 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=a4bde1468f';
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=a4bde1468f';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=a4bde1468f';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=a4bde1468f';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=a4bde1468f';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=a4bde1468f';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=a4bde1468f';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=a890913b9b';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=a890913b9b';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=a890913b9b';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=a890913b9b';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=a890913b9b';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=a890913b9b';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=a890913b9b';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -644,8 +644,8 @@ async function submitQuestion() {
   try {
     touchConversation(a);
     const history = contextFor(a.turns);
-    const { brief, preferBrief } = replyOptions(a.turns, question);
-    const result = await connection.ask(question, { revision: a.revision, context: a.context, history, brief });
+    const { brief, concise, preferBrief } = replyOptions(a.turns, question);
+    const result = await connection.ask(question, { revision: a.revision, context: a.context, history, brief, concise });
     // Signed out, switched account, reloaded or turned off meanwhile: drop the answer.
     if (!current()) return;
     if (Date.now() >= a.expires) { expireConversation(); return; }

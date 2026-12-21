@@ -1,6 +1,6 @@
-import { MAX_HISTORY } from '../preview/conversation.js?v=a4bde1468f';
-import { createIdleGuard } from './idle.js?v=a4bde1468f';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=a4bde1468f';
+import { MAX_HISTORY } from '../preview/conversation.js?v=a890913b9b';
+import { createIdleGuard } from './idle.js?v=a890913b9b';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=a890913b9b';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -329,7 +329,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
     // A failure says whether the question may have reached Anthropic
     // (mayHaveSent): the server's word when it answered, and yes when no
     // answer came back (a lost reply, a timeout, or Turn off cancelling it).
-    async ask(question, { revision = '', context = '', history = [], brief = false } = {}) {
+    async ask(question, { revision = '', context = '', history = [], brief = false, concise = false } = {}) {
       if (asking) throw new ConnectionError('QUESTION_IN_PROGRESS');
       if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
       const householdId = snapshot.householdId;
@@ -350,7 +350,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
               question: text, household_id: householdId, revision: typeof revision === 'string' ? revision : '',
               ...(thread.length ? { history: thread } : {}),
               ...(validContext(context) ? { context } : {}),
-              ...(brief === true ? { brief } : {}),
+              ...(brief === true ? { brief } : concise === true ? { concise } : {}),
               ...(timeZone ? { time_zone: timeZone } : {}),
             },
           });

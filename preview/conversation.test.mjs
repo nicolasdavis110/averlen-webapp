@@ -49,13 +49,28 @@ test('length preference survives a topic switch, yields to details and clears wi
   assert.deepEqual(ask('Just the numbers for October please.'),{brief:true,preferBrief:false});
   assert.equal(ask('Just the figures, thanks').brief,true);
   assert.equal(ask('What about March?').brief,false);
-  assert.equal(ask('Keep your replies short.').brief,true);
-  assert.equal(ask('Different topic. How much came in?').brief,true);
+  assert.equal(ask('Keep your replies short.').concise,true);
+  assert.equal(ask('Different topic. How much came in?').concise,true);
   assert.equal(ask('Show me the math please').brief,false);
-  assert.equal(ask('And April?').brief,true);
+  assert.equal(ask('And April?').concise,true);
   assert.equal(ask('Full replies please').brief,false);
-  assert.equal(ask('For this one only, be brief.').brief,true);
+  assert.equal(ask('For this one only, be brief.').concise,true);
   assert.equal(ask('How about May?').brief,false);
   forgetConversation(state);
   assert.deepEqual(ask('Hello'),{preferBrief:false,brief:false});
+});
+
+test('short explanations keep their prose and explicit numbers only lasts one turn',async()=>{
+  const {replyOptions}=await import('./conversation.js');
+  const turns=[{preferBrief:true,question:'Keep it short.'}];
+  for(const question of ['What does that mean for me?', 'Can I afford a new car?', 'In one sentence.']){
+    const opts=replyOptions(turns,question);
+    assert.equal(opts.brief,false);
+    assert.equal(opts.concise,true);
+  }
+  for(const text of ['Numbers only','Just the figures','No commentary']){
+    const once=replyOptions([],text);
+    assert.equal(once.brief,true);
+    assert.equal(replyOptions([once],'What does this mean?').brief,false);
+  }
 });
