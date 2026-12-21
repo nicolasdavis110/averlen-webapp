@@ -1,9 +1,10 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=d0cbacaa2c';
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=d0cbacaa2c';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=d0cbacaa2c';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=d0cbacaa2c';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=d0cbacaa2c';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=d0cbacaa2c';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=4497fe4d52';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=4497fe4d52';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=4497fe4d52';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=4497fe4d52';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=4497fe4d52';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=4497fe4d52';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=4497fe4d52';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -107,7 +108,7 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // off still works while busy). revision: the household's approval the page
 // last read, sent with each question. stopped: what happened to a question
 // that was stopped, kept on screen until the next question or turning on.
-const freshAsk = () => ({ draft: '', question: '', answer: '', laid: null, previous: '', warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', checked: false, available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
+const freshAsk = () => ({ turns: [], expires: 0, draft: '', question: '', answer: '', laid: null, details: [], context: '', editQuestion: '', outcome: '', warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', checked: false, available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
 const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
@@ -273,7 +274,13 @@ function showSubscriptions() {
     <p class="note">Annual and quarterly plans count at their monthly cost in the total. To mark a charge as not a subscription, use the iPhone or iPad app.</p>`);
 }
 
-const ASK_EXAMPLES = ['How much did we spend on groceries last month?', 'What are our biggest subscriptions?', 'How much income came in this year?'];
+const ASK_EXAMPLES = [
+  'What did I spend on groceries last month?',
+  'Where did my income come from last month?',
+  'Show my biggest purchases this month.',
+  'Compare spending over the last two full months.',
+  'How much did I have left last month?',
+];
 const askAvailable = () => Boolean(isLivePage && liveConfiguration?.questionsEnabled && state.liveData?.billing?.hasAccess && liveConnection?.ask);
 // The server sends the exact reset time; without it, the next UTC month start.
 const nextUtcMonth = (at = new Date()) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)).toISOString();
@@ -340,13 +347,18 @@ function askChoiceBody(a, where) {
   if (a.consent === 'loading' || a.consent === 'unknown') return '<p class="ask-working"><span class="spinner" aria-hidden="true"></span>Checking AI questions…</p>';
   if (a.consent === 'error') return `<div class="ask-off"><p>Couldn’t check whether AI questions are on. You can still turn them off.</p><button type="button" class="button" data-ask-consent="refresh">Try again</button></div>${askErrorHtml(a)}`;
   if (a.consent === 'unavailable') return '<div class="ask-off"><p>AI questions aren’t available right now.</p></div>';
-  if (a.consent === 'stale') return `<div class="ask-off"><p>This page is out of date. Reload it to see how AI questions work now.</p><button type="button" class="button" data-ask-consent="reload">Reload</button></div>`;
-  if (a.consent === 'waiting') return `<div class="ask-off"><p>Your choice is saved. AI questions will work once everyone in your household turns them on. It’s optional for them too.</p><button type="button" class="button" data-ask-consent="refresh">Check again</button></div>${askErrorHtml(a)}`;
-  if (a.consent === 'on' && where === 'settings') return `<div class="ask-off"><p>AI questions are on for everyone in your household.</p></div>${askErrorHtml(a)}`;
+  if (a.consent === 'stale') return `<div class="ask-off"><p>Reload to see the current AI question terms.</p><button type="button" class="button" data-ask-consent="reload">Reload</button></div>`;
   const canTurnOn = askAvailable() && a.available;
   // A yes saved before someone joined or left, or before the notice changed,
   // no longer counts; it can still be turned off for the record.
   const why = a.savedOn ? '<p class="note">Your earlier yes no longer counts, because someone joined or left your household or how AI questions work changed. Nothing is sent until you turn them on again.</p>' : '';
+  if (where === 'settings' && !canTurnOn) {
+    const status = a.consent === 'on' ? 'Everyone in your household has agreed.' : a.consent === 'waiting' ? 'You’ve agreed. Others in your household haven’t yet.' : 'AI questions are off for you.';
+    const reason = state.liveData?.billing?.hasAccess ? 'AI questions aren’t available here right now.' : 'Asking questions requires an active Averlen plan.';
+    return `<div class="ask-off"><p>${status} ${reason}</p>${askAgreed(a) ? '' : why}</div>${askErrorHtml(a)}`;
+  }
+  if (a.consent === 'waiting') return `<div class="ask-off"><p>Your choice is saved. AI questions will work once everyone in your household turns them on. It’s optional for them too.</p><button type="button" class="button" data-ask-consent="refresh">Check again</button></div>${askErrorHtml(a)}`;
+  if (a.consent === 'on' && where === 'settings') return `<div class="ask-off"><p>AI questions are on for everyone in your household.</p></div>${askErrorHtml(a)}`;
   if (a.consent === 'needed' && canTurnOn && where === 'popup') return `${why}${ASK_NOTICE_HTML}${askErrorHtml(a)}`;
   if (a.consent === 'needed' || a.consent === 'off') {
     const turnOn = !canTurnOn ? '' : where === 'popup' ? '<button type="button" class="button" data-ask-consent="show">Turn on AI questions</button>' : '<p class="note">You can turn them on from the Ask Averlen icon at the top of any page.</p>';
@@ -380,16 +392,48 @@ function askAnswerHtml(a) {
   };
   return `<div class="ask-answer ask-laid">${blocks.map(block).join('')}</div>`;
 }
+let conversationTimer;
+function expireConversation() {
+  const a = state.ask;
+  if (!a.expires || Date.now() < a.expires) return;
+  if (a.busy) { ++a.seq; liveConnection?.cancelAsk(); a.busy = false; }
+  forgetConversation(a);
+  redrawAsk();
+}
+function touchConversation(a) {
+  clearTimeout(conversationTimer);
+  a.expires = Date.now() + IDLE_MS;
+  conversationTimer = setTimeout(expireConversation, IDLE_MS);
+}
+document.addEventListener('visibilitychange', expireConversation);
+window.addEventListener('pageshow', expireConversation);
+window.addEventListener('pagehide', () => {
+  if (!state.ask.expires) return;
+  state.ask.expires = Date.now();
+  expireConversation();
+});
+function askResultHtml(turn) {
+  const warnings = turn.warnings.map(text => `<p class="ask-warning">${esc(text)}</p>`).join('');
+  const details = turn.outcome === 'answered' && turn.details.length
+    ? `<details class="ask-calculation"><summary>How this was calculated</summary>${turn.details.map(line => `<p>${esc(line)}</p>`).join('')}</details>`
+    : '';
+  return `<div class="ask-result"><p class="ask-question">${esc(turn.question)}</p>${askAnswerHtml(turn)}${warnings}${details}</div>`;
+}
 function askStatusHtml(a) {
   if (a.consent !== 'on' || a.saving) return askChoiceHtml(a, 'popup');
   if (!a.available) return `${askStoppedHtml(a)}<div class="ask-off"><p>The question bar is switched off right now.</p></div>`;
   if (a.off) return `${askStoppedHtml(a)}${askErrorHtml(a)}`;
+  const earlier = a.answer ? a.turns.slice(0, -1) : a.turns;
+  const history = earlier.length ? `<details class="ask-history"><summary>Earlier in this conversation (${earlier.length})</summary>${earlier.map(askResultHtml).join('')}</details>` : '';
   const result = a.busy
-    ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-working"><span class="spinner" aria-hidden="true"></span>Looking through your saved records…</p></div>`
-    : a.answer ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p>${askAnswerHtml(a)}${a.warnings.map(text => `<p class="ask-warning">${esc(text)}</p>`).join('')}</div>` : '';
+    ? `<div class="ask-result"><p class="ask-question">${esc(a.question)}</p><p class="ask-working"><span class="spinner" aria-hidden="true"></span>Working on your question…</p></div>`
+    : a.answer ? askResultHtml(a) : '';
   // Clear: done with this answer (or message). Only the page forgets it; nothing is sent.
-  const clear = !a.busy && (a.answer || a.error || a.stopped) ? '<div class="ask-clear-row"><button type="button" class="ask-turn-off" data-ask-clear>Clear answer</button></div>' : '';
-  return `${askStoppedHtml(a)}${result}${askErrorHtml(a)}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}${clear}`;
+  const edit = a.answer && a.editQuestion && !askLocked(a)
+    ? `<button type="button" class="ask-turn-off" data-ask-edit ${a.draft ? 'disabled' : ''}>Edit last lookup</button>` : '';
+  const clear = !a.busy && (a.answer || a.error || a.stopped)
+    ? `<div class="ask-clear-row">${edit}<button type="button" class="ask-turn-off" data-ask-clear>Clear conversation</button></div>` : '';
+  return `${askStoppedHtml(a)}${history}${result}${askErrorHtml(a)}${a.notice ? `<p class="ask-notice">${esc(a.notice)}</p>` : ''}${clear}`;
 }
 // Turning off is offered whenever it could matter: on, waiting, a saved yes
 // that no longer counts, when the page couldn't check, and while a question
@@ -403,12 +447,13 @@ function updateAskLauncher() {
 }
 function openAsk() {
   if (!askLauncher || askLauncher.hidden) return;
+  expireConversation();
   const a = state.ask;
   refreshAskLimit();
   openDialog('Ask Averlen', `<div class="ask-card" id="ask-card">
     <form class="ask-form" id="ask-form" novalidate hidden><label id="ask-label" class="sr-only" for="ask-input">Ask about your money</label>
-    <p class="ask-note" id="ask-note">Claude AI writes these answers, and Averlen fills in the figures from your records. They can be incomplete, wrong or out of date, so check them before relying on them. For information only, not financial advice. You can ask a follow-up: this page remembers only your last question, until you clear it or leave.</p>
-    <div class="ask-row"><input id="ask-input" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" spellcheck="false" aria-describedby="ask-note" placeholder="${askPlaceholder(a)}" value="${esc(a.draft)}" ${a.busy ? 'readonly' : ''} ${a.capped || a.off ? 'disabled' : ''}><button class="button primary" type="submit" ${askLocked(a) ? 'disabled' : ''}>${a.busy ? 'Asking…' : 'Ask'}</button></div></form>
+    <p class="ask-note" id="ask-note">AI answers can be wrong. Check figures before relying on them. For information only, not financial advice. Claude may receive your last four questions and the details of a prior request along with your new question. This page keeps up to 20 exchanges until you clear them, reload, leave or go 15 minutes without typing or asking.</p>
+    <div class="ask-row"><input id="ask-input" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" spellcheck="false" aria-describedby="ask-note" placeholder="${askPlaceholder(a)}" ${a.busy ? 'readonly' : ''} ${a.capped || a.off ? 'disabled' : ''}><button class="button primary" type="submit" ${askLocked(a) ? 'disabled' : ''}>${a.busy ? 'Asking…' : 'Ask'}</button></div></form>
     <div class="ask-examples" id="ask-examples" aria-label="Example questions. Choosing one asks it straight away."></div>
     <div class="ask-status" id="ask-status" role="status" aria-live="polite"></div>
     <div class="ask-footer" id="ask-footer"></div>
@@ -432,7 +477,7 @@ function prepareAskTerms(card, a) {
   if (!terms) {
     const paragraphs = notice.querySelectorAll('p:not(.ask-consent-title)');
     notice.querySelector('.ask-consent-title').insertAdjacentHTML('afterend', `
-      <p>With everyone’s permission, Averlen sends questions and relevant shared financial records to Anthropic’s Claude AI. You can turn this off anytime.</p>
+      <p>With everyone’s permission, Anthropic’s Claude AI helps interpret your questions. Averlen looks up your shared records and calculates the figures. You can turn this off anytime.</p>
       <details><summary>Read AI question terms</summary></details>
       <label class="ask-agree"><input type="checkbox" autocomplete="off" disabled> I agree to the AI question terms</label>`);
     terms = notice.querySelector('details');
@@ -460,7 +505,7 @@ function setAskHtml(element, html) {
   if (!element || element.askHtml === html) return;
   element.innerHTML = html; element.askHtml = html;
 }
-const askPlaceholder = a => (a.previous && a.answer ? 'Ask a follow-up, or anything else' : 'How much did we spend eating out in October?');
+const askPlaceholder = a => a.outcome === 'clarify' ? 'Add a detail' : a.turns.length ? 'Ask a follow-up' : 'Ask a question';
 function redrawAsk() {
   // A refresh replaces buttons; put focus back on the same one if it's still there.
   const focused = document.activeElement?.dataset?.askConsent;
@@ -497,16 +542,20 @@ function redrawAsk() {
 // Applies the server's answer about this person's choice.
 function applyConsent(a, result) {
   const was = { consent: a.consent, revision: a.revision, agreed: askAgreed(a) };
-  let consent = consentState(result);
+  // Don't carry new history into an older server or show terms for a
+  // different release. A saved choice can still be withdrawn from here.
+  let consent = result.noticeVersion === ASK_NOTICE_VERSION ? consentState(result) : 'stale';
+  if (consent === 'on' && !result.revision) consent = 'error';
   if (consent === 'needed' && notNow()) consent = 'off';
   const revision = consent === 'on' ? result.revision || '' : '';
-  Object.assign(a, { consent, checked: true, available: result.available, roster: result.roster, decision: result.decision, revision, savedOn: result.savedOn === true });
+  Object.assign(a, { consent, checked: true, available: result.available, roster: result.roster, decision: result.decision, revision, savedOn: result.savedOn || result.agreed });
   // What was typed or shown under the household's earlier choices goes, as
   // turning it off here does: when anyone's choice changed (even off and on
   // again between two checks), when it stopped being on for everyone, or when
   // this person's own choice went off.
-  if ((was.revision && revision !== was.revision) || (was.consent === 'on' && consent !== 'on') || (was.agreed && !askAgreed(a))) {
-    Object.assign(a, { draft: '', question: '', answer: '', warnings: [], error: '', notice: '' });
+  if (!result.available || (was.revision && revision !== was.revision) || (was.consent === 'on' && consent !== 'on') || (was.agreed && !askAgreed(a))) {
+    forgetConversation(a);
+    Object.assign(a, { error: '', notice: '' });
   }
 }
 // Reads the person's choice from the server. Each read or change takes a new
@@ -524,8 +573,18 @@ async function loadAskConsent({ quiet = false } = {}) {
   } catch (error) {
     if (state.liveData !== data || a.seq !== seq || error.code === 'SESSION_CHANGED') return;
     // Unknown is never shown as off: the server may still have it on.
-    if (error.code === 'AI_QUESTIONS_OFF') Object.assign(a, { consent: 'unavailable', checked: true });
-    else Object.assign(a, { consent: 'error', checked: true, error: liveMessage(error) });
+    if (error.code === 'AI_QUESTIONS_OFF') {
+      forgetConversation(a);
+      Object.assign(a, { consent: 'unavailable', checked: true, revision: '' });
+    } else {
+      if (['HOUSEHOLD_CHANGED', 'NOT_REGISTERED', 'SUBSCRIPTION_REQUIRED'].includes(error.code)) {
+        forgetConversation(a);
+        a.revision = '';
+      }
+      // A failed consent check already has a retry message. QUESTION_FAILED
+      // is shared with the answer route, even if no one asked a question.
+      Object.assign(a, { consent: 'error', checked: true, error: error.code === 'QUESTION_FAILED' ? '' : liveMessage(error) });
+    }
   } finally {
     if (state.liveData === data && a.seq === seq) redrawAsk();
   }
@@ -540,7 +599,7 @@ async function chooseAskConsent(agreed) {
     Object.assign(a, { busy: false, stopped: 'You turned off AI questions, so we stopped your question. It had already been sent, so some details may have reached Anthropic.' });
   }
   // Turning off clears what was typed and shown at once, before the save.
-  if (!agreed) Object.assign(a, { draft: '', question: '', answer: '', warnings: [], previous: '' });
+  if (!agreed) forgetConversation(a);
   Object.assign(a, { saving: true, error: '', notice: '' });
   redrawAsk();
   try {
@@ -549,10 +608,10 @@ async function chooseAskConsent(agreed) {
     applyConsent(a, result);
     if (agreed) Object.assign(a, { stopped: '', focus: a.consent === 'on' ? 'input' : '' });
     // The server's reply is read back after the save: off is confirmed.
-    else Object.assign(a, { consent: 'off', savedOn: false, revision: '', draft: '', answer: '', question: '', warnings: [], focus: 'off' });
+    else if (a.consent !== 'stale') Object.assign(a, { consent: 'off', savedOn: false, revision: '', focus: 'off' });
   } catch (error) {
     if (state.liveData !== data || error.code === 'SESSION_CHANGED') return;
-    a.error = liveMessage(error);
+    a.error = error.code === 'QUESTION_FAILED' ? 'We couldn’t confirm your choice. Check its status and try again if needed.' : liveMessage(error);
     // The page's notice is older than the server's: only a reload shows the new one.
     if (error.code === 'AI_NOTICE_CHANGED') a.consent = 'stale';
     // Anything else (the household changed, a lost reply): read what the
@@ -564,6 +623,7 @@ async function chooseAskConsent(agreed) {
   }
 }
 async function submitQuestion() {
+  expireConversation();
   const a = state.ask, connection = liveConnection, data = state.liveData;
   const question = a.draft.replace(/\s+/g, ' ').trim();
   refreshAskLimit();
@@ -573,23 +633,31 @@ async function submitQuestion() {
   // turning off (which takes the next number) drops whatever this returns.
   const seq = ++a.seq;
   const current = () => state.liveData === data && a.seq === seq;
-  Object.assign(a, { busy: true, question, answer: '', warnings: [], error: '', notice: '', stopped: '' });
+  Object.assign(a, { busy: true, question, answer: '', editQuestion: '', outcome: '', warnings: [], details: [], error: '', notice: '', stopped: '' });
   redrawAsk();
   try {
-    // The last answered question goes along, so a follow-up can be understood.
-    // Only this page holds it: Clear, a reload or leaving forgets it.
-    const result = await connection.ask(question, { revision: a.revision, previous: a.previous });
+    touchConversation(a);
+    const history = contextFor(a.turns);
+    const { brief, preferBrief } = replyOptions(a.turns, question);
+    const result = await connection.ask(question, { revision: a.revision, context: a.context, history, brief });
     // Signed out, switched account, reloaded or turned off meanwhile: drop the answer.
     if (!current()) return;
-    // Warnings (incomplete balances) come separately, so they always show.
-    Object.assign(a, { answer: result.answer, laid: result.blocks ? { answer: result.answer, blocks: result.blocks } : null, warnings: result.warnings, draft: '', previous: question });
+    if (Date.now() >= a.expires) { expireConversation(); return; }
+    // Retain only the latest token, including a missing one. A refusal or a
+    // new subject must never resurrect the previous financial scope.
+    Object.assign(a, {
+      context: result.context, editQuestion: result.editQuestion, outcome: result.outcome, answer: result.answer, details: result.details,
+      laid: result.blocks ? { answer: result.answer, blocks: result.blocks } : null, warnings: result.warnings, draft: '',
+    });
+    a.turns.push({ question, preferBrief, outcome: a.outcome, details: a.details, answer: a.answer, warnings: a.warnings, laid: a.laid });
+    if (a.turns.length > MAX_TURNS) a.turns.shift();
     if (result.capReached) { lockUntil(result.resetsAt); a.notice = `That was the last question for this month. Questions come back ${allowanceText(a.resetsAt)}.`; }
   } catch (error) {
     if (!current() || error.code === 'SESSION_CHANGED') return;
     // Choices changed somewhere else: the question, what was typed and the
     // last answer all go, and the page reads the choices again before anything
     // more can be asked. The note says whether anything reached Anthropic.
-    const stop = text => Object.assign(a, { draft: '', question: '', answer: '', warnings: [], revision: '', previous: '', stopped: text });
+    const stop = text => { forgetConversation(a); a.revision = ''; a.stopped = text; };
     if (error.code === 'AI_CONSENT_REQUIRED') { stop('That question wasn’t sent to Anthropic, because AI questions aren’t on for you any more.'); a.consent = 'unknown'; return; }
     if (error.code === 'AI_PARTNER_CONSENT_REQUIRED') { stop('That question wasn’t sent to Anthropic, because not everyone in your household has AI questions on.'); a.consent = 'waiting'; return; }
     if (error.code === 'AI_SHARING_CHANGED') {
@@ -606,13 +674,13 @@ async function submitQuestion() {
     if (error.code === 'MONTHLY_QUESTION_LIMIT') { lockUntil(error.resetsAt); a.error = `You've used this month's questions. They come back ${allowanceText(a.resetsAt)}.`; }
     // A household change means this page's records are someone else's view:
     // nothing more is asked until it reloads.
-    if (['AI_QUESTIONS_OFF', 'SUBSCRIPTION_REQUIRED', 'NOT_REGISTERED', 'HOUSEHOLD_CHANGED'].includes(error.code)) a.off = true;
+    if (['AI_QUESTIONS_OFF', 'SUBSCRIPTION_REQUIRED', 'NOT_REGISTERED', 'HOUSEHOLD_CHANGED'].includes(error.code)) { forgetConversation(a); a.off = true; }
   } finally {
     if (current()) { a.busy = false; redrawAsk(); if (a.consent === 'unknown') void loadAskConsent(); }
   }
 }
 function home() {
-  // Ask stays available with no transactions: a saved retirement plan can still be asked about.
+  // General explanations remain available without transactions.
   if (state.liveData && !rows.length) { main.innerHTML = '<section class="card account-gate"><h2>No saved transactions yet</h2><p class="note">Open the iPhone or iPad app and let it sync. Then reload your saved records here.</p><button class="button" data-action="reload-live">Reload saved records</button></section>'; return; }
   const data = selectedRows();
   const sum = totals(data);
@@ -1386,6 +1454,7 @@ function clearLiveRecords() {
   dismissedChanges.clear(); clearMerchantMatches();
   trendLineObserver?.disconnect(); trendLineObserver = null;
   state.comingUpTab = 'upcoming';
+  clearTimeout(conversationTimer);
   state.ask = freshAsk();
   main.replaceChildren();
   announce('');
@@ -1578,8 +1647,21 @@ document.addEventListener('click', event => {
     if (location.hash === '#activity') { state.route = 'activity'; render(); } else location.hash = 'activity';
     return;
   }
+  if (event.target.closest('[data-ask-edit]')) {
+    expireConversation();
+    const a = state.ask;
+    if (askLocked(a) || a.draft || !a.editQuestion || !a.context) return;
+    // Fill the normal composer. Only the user's next Ask sends a question.
+    a.draft = a.editQuestion;
+    a.focus = 'input';
+    touchConversation(a);
+    redrawAsk();
+    document.querySelector('#ask-input')?.scrollIntoView({block:'nearest'});
+    return;
+  }
   if (event.target.closest('[data-ask-clear]')) {
-    Object.assign(state.ask, { question: '', answer: '', warnings: [], error: '', stopped: '', previous: '', focus: 'input' });
+    forgetConversation(state.ask);
+    Object.assign(state.ask, { error: '', stopped: '', focus: 'input' });
     redrawAsk(); return;
   }
   const askExample = event.target.closest('[data-ask-example]');
@@ -1640,7 +1722,10 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   void submitQuestion();
 });
-document.addEventListener('input', event => { if (event.target.id === 'ask-input') state.ask.draft = event.target.value; });
+document.addEventListener('input', event => { if (event.target.id === 'ask-input') { if (state.ask.expires && Date.now() >= state.ask.expires) { expireConversation(); return; } state.ask.draft = event.target.value;
+    const edit = dialog.querySelector('[data-ask-edit]');
+    if (edit) edit.disabled = Boolean(state.ask.draft);
+    touchConversation(state.ask); } });
 function route(sessionChanged = false) {
   const destination = location.hash.slice(1);
   if (destination === 'main' && !sessionChanged) { main.focus(); return; }

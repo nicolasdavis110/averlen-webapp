@@ -186,7 +186,7 @@ test('question bar posts the cleaned question and time zone and returns the answ
   const { server, connection } = await setup();
   assert.ok(!server.requests.some(row => row.path === '/api/ask'), 'loading never asks a question');
   const result = await connection.ask('  How much\non groceries?\t ');
-  assert.deepEqual(result, { answer: 'You spent $130.00 on groceries in October.', blocks: null, warnings: [], capReached: false, resetsAt: '' });
+  assert.deepEqual(result, { answer: 'You spent $130.00 on groceries in October.', blocks: null, warnings: [], details: [], outcome: '', context: '', editQuestion: '', capReached: false, resetsAt: '' });
   const sent = server.requests.at(-1);
   assert.equal(sent.path, '/api/ask'); assert.equal(sent.method, 'POST');
   assert.equal(sent.cache, 'no-store'); assert.equal(sent.credentials, 'omit');
@@ -196,14 +196,8 @@ test('question bar posts the cleaned question and time zone and returns the answ
   assert.equal(sent.body.revision, '', 'no revision given, none sent');
   await connection.ask('Again?', { revision: 'r-123' });
   assert.equal(server.requests.at(-1).body.revision, 'r-123');
-  // A follow-up carries the page's earlier question, cleaned; an empty, too
-  // long or identical one is left out.
-  await connection.ask('And September?', { previous: '  Groceries\nin October? ' });
-  assert.equal(server.requests.at(-1).body.previous_question, 'Groceries in October?');
-  for (const previous of ['', 'x'.repeat(301), 'And September?', null]) {
-    await connection.ask('And September?', { previous });
-    assert.equal('previous_question' in server.requests.at(-1).body, false);
-  }
+  await connection.ask('And September?', { history: ['  Groceries\nin October? '] });
+  assert.deepEqual(server.requests.at(-1).body.history, ['Groceries in October?']);
   assert.equal(sent.body.household_id, fixture().profile.household.id);
   connection.dispose();
 });
@@ -230,7 +224,7 @@ test('question bar keeps one question at a time and maps server answers', async 
   const first = connection.ask('One?');
   await assert.rejects(connection.ask('Two?'), { code: 'QUESTION_IN_PROGRESS' });
   release();
-  assert.deepEqual(await first, { answer: 'Last one.', blocks: null, warnings: [], capReached: true, resetsAt: '' });
+  assert.deepEqual(await first, { answer: 'Last one.', blocks: null, warnings: [], details: [], outcome: '', context: '', editQuestion: '', capReached: true, resetsAt: '' });
   await assert.rejects(connection.ask('Again?'), { code: 'MONTHLY_QUESTION_LIMIT', status: 429 });
   await assert.rejects(connection.ask('Old server?'), { code: 'AI_QUESTIONS_OFF' });
   // The server's own 404 means the account or household is gone, not that questions are off.
@@ -440,5 +434,95 @@ test('cancelling an invite sends one DELETE for that invite', async () => {
   await connection.cancelInvite(invite);
   assert.deepEqual(server.requests.at(-1).path, `/api/household/invite/${invite}`);
   assert.equal(server.requests.at(-1).method, 'DELETE');
+  connection.dispose();
+});
+
+test('conversation only sends bounded earlier questions, excluding answer objects and invalid entries', async () => {
+  const { server, connection } = await setup();
+  const history = [...Array.from({length:22},(_,i)=> '  Turn '+i+' '), {answer:'private'}, '', 'x'.repeat(301)];
+  await connection.ask('And the month before?', {history, previous:'legacy',revision:'r1'});
+  const {body} = server.requests.at(-1);
+  assert.deepEqual(body.history, ['Turn 21']);
+  assert.equal(body.previous_question, undefined);
+  assert.equal(body.revision, 'r1');
+  connection.dispose();
+});
+
+test('only a boolean brevity flag is added, never earlier details or refusal counts', async()=>{
+  const {server,connection}=await setup();
+  await connection.ask('Amount?',{brief:true,refusals:2,details:['Private breakdown']});
+  assert.equal(server.requests.at(-1).body.brief,true);
+  assert.equal(server.requests.at(-1).body.refusals,undefined);
+  assert.equal(server.requests.at(-1).body.details,undefined);
+  await connection.ask('Total?',{brief:'private',refusals:['private']});
+  assert.equal(server.requests.at(-1).body.brief,undefined);
+  assert.equal(server.requests.at(-1).body.refusals,undefined);
+  connection.dispose();
+});
+
+test('context is opaque, bounded and returned only when explicitly supplied by the page', async () => {
+  const data = fixture();
+  let response = { answer: 'Which month?', outcome: 'clarify', context: 'demo_SIG-123' };
+  data.ask = () => ({ status: 200, body: response });
+  const { server, connection } = await setup(data);
+  const first = await connection.ask('What was spent?');
+  assert.equal(first.outcome, 'clarify');
+  assert.equal(first.context, 'demo_SIG-123');
+  response = { answer: 'Recorded total', outcome: 'answered' };
+  const second = await connection.ask('July', { context: first.context, history: ['1','2','3','4','5'] });
+  assert.equal(second.context, '');
+  assert.equal(second.outcome, 'answered');
+  assert.equal(server.requests.at(-1).body.context, first.context);
+  assert.deepEqual(server.requests.at(-1).body.history, ['2','3','4','5']);
+  await connection.ask('New conversation', { previous: 'legacy' });
+  assert.equal(server.requests.at(-1).body.context, undefined);
+  assert.equal(server.requests.at(-1).body.previous_question, undefined);
+  for (const context of ['not a token', 'x'.repeat(4097), { answer:'private' }, ['private'], 123]) {
+    response = { answer:'Label', outcome:'private', context };
+    const result = await connection.ask('Question', { context });
+    assert.equal(server.requests.at(-1).body.context, undefined);
+    assert.equal(result.context, '');
+    assert.equal(result.outcome, '');
+  }
+  connection.dispose();
+});
+
+test('only complete plain-text calculation details for an answer are retained', async () => {
+  const data = fixture();
+  let reply = { answer: 'Total', outcome: 'answered', details: [' One ', 'Two'] };
+  data.ask = () => ({ status: 200, body: reply });
+  const { connection } = await setup(data);
+  const read = async () => (await connection.ask('Question')).details;
+  assert.deepEqual(await read(), ['One', 'Two']);
+  reply.details = Array(6).fill('x'.repeat(300));
+  assert.deepEqual(await read(), reply.details);
+  for (const details of [undefined, null, [], 'One', ['One', 2], ['One', ' '], [{}], ['x'.repeat(301)], Array(7).fill('One')]) {
+    reply.details = details;
+    assert.deepEqual(await read(), []);
+  }
+  reply.details = ['One'];
+  for (const outcome of ['advice','clarify','off_topic','failed',undefined]) {
+    reply.outcome = outcome;
+    assert.deepEqual(await read(), []);
+  }
+  connection.dispose();
+});
+
+test('editable lookup drafts are bounded, require a valid context and never travel implicitly',async()=>{
+  const data=fixture();
+  const question='Show my income from “Local Works” for October 2026?';
+  const reply={answer:'Displayed',context:'valid_test_token',outcome:'answered',editQuestion:question};
+  data.ask=()=>({status:200,body:reply});
+  const {server,connection}=await setup(data);
+  const read=async()=>(await connection.ask('October?')).editQuestion;
+  assert.equal(await read(),question);
+  for(const value of ['a'.repeat(301),['hidden'],'two\nlines',false]){
+    reply.editQuestion=value;
+    assert.equal(await read(),'');
+  }
+  reply.editQuestion=question;
+  reply.context='';
+  assert.equal(await read(),'');
+  assert.ok(!JSON.stringify(server.requests).includes('Local Works'));
   connection.dispose();
 });

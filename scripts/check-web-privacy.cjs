@@ -17,9 +17,10 @@ async function check(browser, width) {
     if (url.origin !== origin) { errors.push(url.origin); return route.abort(); }
     const file = url.pathname.replace(/\/$/, '/index.html');
     if (file === '/app/config.js') return route.fulfill({ contentType: 'text/javascript', body:
-      "export const configuration = { enabled:true, appleEnabled:true, backendUrl:location.origin, allowedOrigins:[location.origin] };" });
+      "export const configuration = { enabled:true, appleEnabled:true, questionsEnabled:true, backendUrl:location.origin, allowedOrigins:[location.origin] };" });
     if (file === '/app/firebase.js') return route.fulfill({ contentType: 'text/javascript', body: `
       import { fakeAuth, fakeServer, fixture } from './test/fixtures.mjs';
+      import { ASK_NOTICE_VERSION } from '../preview/ask-notice.js';
       export async function createFirebaseAdapter() {
         const data = fixture(), changes = data.payload.changes;
         changes.categories[0].default_slug = 'bills_utilities';
@@ -28,6 +29,11 @@ async function check(browser, width) {
           amount:i===2?25:20, date:'2026-'+month+'-01T18:00:00Z'
         }));
         changes.transactions.push({ ...changes.transactions[0], id:'deleted', version:9, is_deleted:true, deleted_date:'2026-11-04', source:'manual' });
+        data.askConsent = () => ({ status: 200, body: {
+          agreed: true, household_ready: true, available: true, saved_on: true, revision: 'revision',
+          notice_version: ASK_NOTICE_VERSION, household_id: data.profile.household.id,
+        }});
+        data.ask = () => ({ status: 200, body: { answer: 'Synthetic reply', details: ['Synthetic detail'], context: 'test-ctx', outcome: 'answered' } });
         let server = fakeServer(data);
         window.fetch = async (url, options) => {
           if (options.method === 'PATCH') {
@@ -59,7 +65,9 @@ async function check(browser, width) {
     // Read only counts and flags from the test copy of the UI modules.
     if (file === '/preview/app.js' || file === '/preview/money-ahead.js') {
       const probe = file.endsWith('/app.js')
-        ? 'window.hasRecords = () => Boolean(comingUpCache.liveData || subscriptionsCache.liveData || dismissedChanges.size || trendLineObserver || rows.length || state.liveData);'
+        ? `window.hasRecords = () => Boolean(comingUpCache.liveData || subscriptionsCache.liveData || dismissedChanges.size || trendLineObserver || rows.length || state.liveData);
+           window.hasConversation = () => Boolean(state.ask.turns.length || state.ask.details.length || state.ask.context || state.ask.editQuestion || state.ask.draft || state.ask.answer || state.ask.laid);
+           window.hasScope = () => Boolean(state.ask.context);`
         : 'window.hasMerchants = () => matchMemo.size > 0;';
       return route.fulfill({ contentType: 'text/javascript', body: readFileSync(source, 'utf8') + '\n' + probe });
     }
@@ -81,13 +89,21 @@ async function check(browser, width) {
       throw error;
     }
   };
+  const startConversation = async () => {
+    await page.click('#ask-open');
+    await page.click('[data-ask-example]');
+    await page.waitForSelector('.ask-answer');
+    assert.ok(await page.evaluate(() => window.hasConversation() && window.hasScope()));
+    await page.fill('#ask-input', 'Draft question');
+    await page.click('#close-dialog');
+  };
   const checkCleared = async () => {
     await page.waitForSelector('#live-email');
     assert.deepEqual(await page.evaluate(() => [
-      window.hasRecords(), window.hasMerchants(), document.body.textContent.includes('Synthetic Power'),
+      window.hasRecords(), window.hasMerchants(), window.hasConversation(), document.body.textContent.includes('Synthetic Power'),
       document.body.textContent.includes('Test household'), localStorage.getItem('averlen.comingUpDismissals'),
       localStorage.getItem('averlen.theme')
-    ]), [false, false, false, false, null, 'dark']);
+    ]), [false, false, false, false, false, null, 'dark']);
   };
   await page.goto(origin);
   await checkCleared();
@@ -173,9 +189,11 @@ async function check(browser, width) {
   await page.click('[data-action=delete-account]');
   await page.waitForSelector('#confirm-delete');
   await page.click('#close-dialog');
+  await startConversation();
   await page.click('[data-action=logout]');
   await checkCleared();
   await login();
+  await startConversation();
   await page.click('[data-action=coming-up]');
   await page.click('[data-coming-up-tab=changes]');
   await dismiss.waitFor();
@@ -189,9 +207,10 @@ async function check(browser, width) {
   await checkCleared();
   await page.click('#apple-signin');
   await page.waitForSelector('[data-action=coming-up]');
+  await startConversation();
   await page.evaluate(() => window.switchTestAccount());
   await page.waitForSelector('.profile strong:text-is("Test account-second")', { state: 'attached' });
-  assert.equal(await page.evaluate(() => document.body.textContent.includes('Synthetic Power')), false);
+  assert.equal(await page.evaluate(() => window.hasConversation() || document.body.textContent.includes('Synthetic Power')), false);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted:true })));
   assert.equal(await page.evaluate(() => window.hasRecords() || window.hasMerchants()), false);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted:true })));
@@ -211,6 +230,6 @@ async function check(browser, width) {
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
-  try { for (const width of [1280, 390]) await check(browser, width); }
+  try { for (const width of [1280, 390, 320]) await check(browser, width); }
   finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

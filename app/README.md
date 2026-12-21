@@ -34,8 +34,11 @@ an isolated checkout of that exact commit and contains no runtime secrets.
   Rule and payment defaults affect new imports. Past transactions keep their categories.
 - The Ask Averlen dialog (toolbar on each signed-in page, `config.questionsEnabled`, off until the server's
   migration 042 and `AI_QUESTIONS_ENABLED` are live) posts one question at a
-  time to `/api/ask` with the browser's time zone. Questions and answers live
-  in page memory only and are wiped with the records on sign-out. The server
+  time to `/api/ask` with the browser's time zone, up to four prior questions
+  and the latest server-issued context token. Earlier answer text and warnings
+  stay in the tab. Clear conversation, 15 minutes of inactivity, page exit,
+  sign-out and changes to household consent remove the transcript (up to 20
+  exchanges), pending draft and token from page memory. The server
   enforces the plan, the household's $1 monthly allowance and who sees what.
   A server without the route (404) reads as "not available", never as an
   account problem. QA: `app/test/qa.js` with `?ask=cap|off|fail|slow`.

@@ -1,5 +1,6 @@
-import { createIdleGuard } from './idle.js?v=d0cbacaa2c';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=d0cbacaa2c';
+import { MAX_HISTORY } from '../preview/conversation.js?v=4497fe4d52';
+import { createIdleGuard } from './idle.js?v=4497fe4d52';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=4497fe4d52';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -27,6 +28,15 @@ export function answerBlocks(blocks) {
     clean.push(lines);
   }
   return clean;
+}
+
+// An incomplete explanation could change what the figures mean. If any line
+// is invalid, omit the optional disclosure rather than dropping or clipping it.
+function calculationDetails(result) {
+  const { details } = result;
+  if (result.outcome !== 'answered' || !Array.isArray(details) || details.length > 6 ||
+      !details.every(line => typeof line === 'string' && line.trim() && line.length <= 300)) return [];
+  return details.map(line => line.trim());
 }
 
 // When the question allowance starts again, as the server reports it: an ISO
@@ -92,7 +102,10 @@ export function cleanQuestion(value) {
   const text = String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
   return text && text.length <= MAX_QUESTION_LENGTH ? text : null;
 }
-// A hand-off to the larger model can take a while; bank reads keep 20 seconds.
+// Opaque and never rendered, logged, decoded or persisted. The server checks
+// authenticity, owner, consent revision and expiry on the next request.
+const validContext = value => typeof value === 'string' && value.length <= 4096 && /^[A-Za-z0-9_-]+$/.test(value);
+const outcomes = new Set(['answered', 'clarify', 'advice', 'off_topic', 'cannot_answer', 'failed']);
 // The server's reply about AI questions: agreed (on for this person),
 // householdReady (on for everyone, so questions work), savedOn (their last
 // saved choice was on, even if it no longer counts), available (the
@@ -316,22 +329,32 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
     // A failure says whether the question may have reached Anthropic
     // (mayHaveSent): the server's word when it answered, and yes when no
     // answer came back (a lost reply, a timeout, or Turn off cancelling it).
-    async ask(question, { revision = '', previous = '' } = {}) {
+    async ask(question, { revision = '', context = '', history = [], brief = false } = {}) {
       if (asking) throw new ConnectionError('QUESTION_IN_PROGRESS');
       if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
       const householdId = snapshot.householdId;
-      const text = cleanQuestion(question);
+      const text = typeof question === 'string' && cleanQuestion(question);
       if (!text) throw new ConnectionError('INVALID_QUESTION');
-      // The page's last question, for a follow-up; left out if unusable.
-      const before = cleanQuestion(previous);
+      // Send plain questions only. Ignore any answer objects or malformed entries.
+      const thread = Array.isArray(history) ? history.slice(-MAX_HISTORY).filter(q => typeof q === 'string').map(cleanQuestion).filter(Boolean) : [];
       let timeZone = null;
       try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { /* server uses UTC */ }
       asking = true;
       const stop = askStop = new AbortController();
       try {
         let result;
-        try { result = await request('/api/ask', { method: 'POST', body: { question: text, household_id: householdId, revision: typeof revision === 'string' ? revision : '', ...(before && before !== text ? { previous_question: before } : {}), ...(timeZone ? { time_zone: timeZone } : {}) }, timeout: askTimeoutMs, cancel: stop.signal }); }
-        catch (error) {
+        try {
+          result = await request('/api/ask', {
+            method: 'POST', timeout: askTimeoutMs, cancel: stop.signal,
+            body: {
+              question: text, household_id: householdId, revision: typeof revision === 'string' ? revision : '',
+              ...(thread.length ? { history: thread } : {}),
+              ...(validContext(context) ? { context } : {}),
+              ...(brief === true ? { brief } : {}),
+              ...(timeZone ? { time_zone: timeZone } : {}),
+            },
+          });
+        } catch (error) {
           // A server without the question bar has no such route and answers a
           // bare 404: that isn't an account problem. Averlen's own 404 (account
           // or household not found) keeps its meaning.
@@ -341,11 +364,19 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         }
         const answer = typeof result.answer === 'string' ? result.answer.trim() : '';
         if (!answer) throw Object.assign(new ConnectionError('QUESTION_FAILED'), { mayHaveSent: true });
-        // Warnings the server adds (incomplete balances) are kept apart, so a
+        // Warnings about incomplete records stay separate, so a
         // long answer can't push them off the end.
         const warnings = (Array.isArray(result.notices) ? result.notices : [])
           .filter(text => typeof text === 'string' && text.trim()).slice(0, 3).map(text => text.trim().slice(0, 300));
-        return { answer: answer.slice(0, 4000), blocks: answerBlocks(result.blocks), warnings, capReached: result.cap_reached === true, resetsAt: resetTime(result.resets_at) };
+        return {
+          answer: answer.slice(0, 4000), blocks: answerBlocks(result.blocks), warnings, details: calculationDetails(result),
+          outcome: outcomes.has(result.outcome) ? result.outcome : '',
+          context: validContext(result.context) ? result.context : '',
+          editQuestion: validContext(result.context) && ['answered','clarify','cannot_answer'].includes(result.outcome) &&
+            typeof result.editQuestion === 'string' && result.editQuestion.length <= 300 &&
+            !/[\x00-\x1f]/.test(result.editQuestion) ? result.editQuestion.trim() : '',
+          capReached: result.cap_reached === true, resetsAt: resetTime(result.resets_at),
+        };
       } finally { asking = false; if (askStop === stop) askStop = null; }
     },
     // Stops the question being asked, at once: its reply, if one comes, is

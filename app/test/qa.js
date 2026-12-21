@@ -1,10 +1,12 @@
 // Development-only synthetic harness. Never invokes Firebase or a real backend.
+import { ASK_NOTICE_VERSION } from '../../preview/ask-notice.js';
 import { attachLiveConnection } from '../../preview/app.js';
 import { createConnection, safeMessage } from '../connection.js';
 import { fakeAuth, fakeServer, fixture } from './fixtures.mjs';
 
 if (!['127.0.0.1', 'localhost'].includes(location.hostname)) throw new Error('Local QA only');
-const data = fixture();
+const askMode = new URLSearchParams(location.search).get('ask');
+const data = fixture({ hasAccess: askMode !== 'lapsed' });
 if (location.search === '?escape-test') {
   data.payload.changes.categories[0].name = '<em>Groceries</em>';
   data.payload.changes.transactions[0].merchant_name = '<em>Example market</em>';
@@ -16,6 +18,7 @@ const auth = fakeAuth(), server = fakeServer(data);
 // ?ask=partner starts on for you but not yet for your partner;
 // ?ask=changed stops the first question partway, as if sharing changed;
 // ?ask=error: checking the choice fails (turning off still works);
+// ?ask=lapsed: no current plan but the saved choice can still be withdrawn;
 // ?ask=oldyes: a yes saved before the household changed (no longer counts);
 // ?ask=rollback: this page's question bar switched off, with a saved yes;
 // ?ask=rollback-error: switched off here and checking the choice fails, so
@@ -24,7 +27,6 @@ const auth = fakeAuth(), server = fakeServer(data);
 // question arrives, so the page's approval revision is out of date;
 // ?ask=pilot: this household isn't in the server's pilot (no card, no Settings row);
 // ?ask=slow gives time to press Turn off while a question is being answered.
-const askMode = new URLSearchParams(location.search).get('ask');
 // ?ask=empty: a household with no transactions still gets the question card.
 if (askMode === 'empty') data.payload.changes.transactions.length = 0;
 let consented = !['consent', 'oldyes', 'pilot'].includes(askMode);
@@ -40,11 +42,11 @@ data.askConsent = async (request) => {
   if (['error', 'rollback-error'].includes(askMode) && !request) return { status: 502, body: { code: 'QUESTION_FAILED' } };
   if (request?.agreed && request.decision !== `d${decision}`) return { status: 409, body: { code: 'AI_DECISION_CHANGED' } };
   if (request) { consented = request.agreed === true; savedOn = consented; decision += 1; revisionNumber += 1; }
-  return { status: 200, body: { agreed: consented, household_ready: consented && partnerOn, saved_on: savedOn, available: askMode !== 'pilot', roster: 'initial', decision: `d${decision}`, revision: revision(), notice_version: 'ai-questions-v2', household_id } };
+  return { status: 200, body: { agreed: consented, household_ready: consented && partnerOn, saved_on: savedOn, available: askMode !== 'pilot', roster: 'initial', decision: `d${decision}`, revision: revision(), notice_version: askMode === 'stale' ? 'old-notice' : ASK_NOTICE_VERSION, household_id } };
 };
-data.ask = async ({ question, revision: pageRevision, previous_question: previous = null }) => {
+data.ask = async ({ question, revision: pageRevision, history = [], context = '' }) => {
   // What each question sent, for checking follow-ups by hand: __qaAsks in the console.
-  (globalThis.__qaAsks ??= []).push({ question, previous });
+  (globalThis.__qaAsks ??= []).push({ question, context, history });
   await new Promise(resolve => setTimeout(resolve, askMode === 'slow' ? 4000 : 700));
   if (!consented) return { status: 428, body: { code: 'AI_CONSENT_REQUIRED' } };
   if (!partnerOn) return { status: 428, body: { code: 'AI_PARTNER_CONSENT_REQUIRED' } };
@@ -53,18 +55,15 @@ data.ask = async ({ question, revision: pageRevision, previous_question: previou
   if (askMode === 'off') return { status: 503, body: { code: 'AI_QUESTIONS_OFF' } };
   if (askMode === 'fail') return { status: 502, body: { code: 'QUESTION_FAILED' } };
   if (stopOnce) { stopOnce = false; return { status: 428, body: { code: 'AI_SHARING_CHANGED', may_have_sent: true } }; }
-  // Laid-out lines like the server's: "retire" gives the retirement estimate,
-  // "biggest" a list; ?ask=plain sends the plain text only.
-  const blocks = /retire/i.test(question) ? [[{ t: 'p', text: 'Averlen’s estimate: Off Track. Your plan reaches $2,579,000 by your age 58, when you’ve both retired, against a goal of $2,822,000.' },
-    { t: 'p', text: 'You have about $186,000 saved for retirement today and put 10% of your salary toward it each year.' },
-    { t: 'note', text: 'In today’s dollars, assuming 5% yearly growth after inflation, IRS contribution limits, Social Security for you both from age 67 and the 4% rule. An estimate, not a guarantee or advice.' }]]
-    : /biggest/i.test(question) ? [[{ t: 'p', text: 'Your biggest category in Oct 2026 was “Housing” ($1,650.00, 60.9% of spending).' }],
+  if (question === 'No scope') return { status: 200, body: { outcome: 'clarify', answer: 'Which month do you mean?' } };
+  // "biggest" produces rows with markup that must be treated as plain text.
+  const blocks = /biggest/i.test(question) ? [[{ t: 'p', text: 'Your biggest category in Oct 2026 was “Housing” ($1,650.00, 60.9% of spending).' }],
       [{ t: 'head', text: 'Your biggest categories in Oct 2026' }, { t: 'row', name: 'Housing', quoted: true, value: '$1,650.00', detail: '60.9% of spending' },
         { t: 'row', name: 'Groceries', quoted: true, value: '$531.31', detail: '19.6% of spending' }, { t: 'row', name: 'Dining <em>out</em>', quoted: true, value: '$212.40', detail: '7.8% of spending' },
         { t: 'p', text: 'Total spending in Oct 2026 was $2,707.63.' }, { t: 'note', text: '2 of these records are hidden from Trends, so Trends shows $2,500.00.' }]]
     : [[{ t: 'p', text: `Synthetic answer to “${question}”: you spent $130.00 on groceries in October, across 3 purchases.` }]];
   const plain = blocks.map(block => block.map(line => line.t === 'row' ? `“${line.name}”: ${line.value}, ${line.detail}` : line.t === 'head' ? `${line.text}:` : line.text).join('\n')).join('\n\n');
-  return { status: 200, body: { answer: plain, ...(askMode === 'plain' ? {} : { blocks }), notices: askMode === 'partial' ? ['Some balances were unavailable. This retirement estimate may be incomplete, so we can’t assess your status.'] : [], cap_reached: askMode === 'cap', resets_at: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString() } };
+  return { status: 200, body: { answer: plain, outcome: 'answered', editQuestion: 'Show my net spending in the “Dining” category for October 2026?', details: ['Synthetic detail <em>raw</em>', 'After refunds'], context: `qa-token-${globalThis.__qaAsks.length}`, ...(askMode === 'plain' ? {} : { blocks }), notices: askMode === 'partial' ? ['Records start on October 10, so only part of October is shown.'] : [], cap_reached: askMode === 'cap', resets_at: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString() } };
 };
 attachLiveConnection({ enabled: true, appleEnabled: true, questionsEnabled: !['rollback', 'rollback-error'].includes(askMode) }, onState => createConnection({
   auth, baseUrl: 'https://backend.example', fetchImpl: server.fetchImpl, deviceId: async () => 'local-qa',
