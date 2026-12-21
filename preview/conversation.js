@@ -13,7 +13,7 @@ export function replyOptions(turns,question) {
   const once=/\b(?:this (?:one|time|answer) only|just (?:this|for now)|for this (?:one|answer))\b/.test(text);
   const preferBrief=!reset && (once ? last?.preferBrief===true : prefer || last?.preferBrief===true);
   const details=/\b(?:why|explain|details?|breakdown|break (?:it|that) down|walk me through|show (?:me )?(?:the )?(?:math|work|transactions|charges)|step by step|how did)\b/.test(text);
-  const brief=!reset && !details && (preferBrief || prefer || /\b(?:just (?:the )?(?:amount|total|number)|one (?:line|sentence)|no speech|quick answer)\b/.test(text));
+  const brief=!reset && !details && (preferBrief || prefer || /\b(?:just (?:the )?(?:amounts?|totals?|numbers?|figures?)|one (?:line|sentence)|no speech|quick answer)\b/.test(text));
   return {brief,preferBrief};
 }
 

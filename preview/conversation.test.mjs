@@ -46,6 +46,8 @@ test('length preference survives a topic switch, yields to details and clears wi
     return options;
   };
   assert.equal(ask('Just the total').brief,true);
+  assert.deepEqual(ask('Just the numbers for October please.'),{brief:true,preferBrief:false});
+  assert.equal(ask('Just the figures, thanks').brief,true);
   assert.equal(ask('What about March?').brief,false);
   assert.equal(ask('Keep your replies short.').brief,true);
   assert.equal(ask('Different topic. How much came in?').brief,true);
