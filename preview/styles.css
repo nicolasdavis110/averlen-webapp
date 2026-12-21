@@ -234,6 +234,7 @@ footer { padding: 0 40px 28px; max-width: 1392px; margin: auto; display: flex; j
 .ask-example { background: var(--soft); border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; font-size: 12px; color: var(--text); text-align: left; }
 .ask-example:hover { border-color: var(--green); }
 /* Kept in the accessibility tree while empty, so the first update is announced. */
+.ask-status > .ask-example { margin-top: 12px; }
 .ask-status:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ask-result { border-top: 1px solid var(--line); padding-top: 14px; }
 .ask-question { margin: 0 0 6px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
