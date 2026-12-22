@@ -45,6 +45,20 @@ function belongs(row, householdId) {
   if (!row || typeof row.id !== 'string' || row.household_id !== householdId) throw new DataError('HOUSEHOLD_CHANGED');
   return true;
 }
+export function recurringChoices(overrides) {
+  // The iPhone's subscription choices ("not a subscription" / "add as one"),
+  // applied in server version order as SyncManager.applyRemoteRecurringOverrides does.
+  const manualRecurring = new Set(), dismissedRecurring = new Set();
+  for (const row of overrides) {
+    const key = row.merchant_key;
+    if (typeof key !== 'string') continue;
+    if (flag(row.is_deleted)) { manualRecurring.delete(key); dismissedRecurring.delete(key); }
+    else if (row.override_type === 'manual') { dismissedRecurring.delete(key); manualRecurring.add(key); }
+    else if (row.override_type === 'dismissed') { manualRecurring.delete(key); dismissedRecurring.add(key); }
+  }
+  return { manual: [...manualRecurring], dismissed: [...dismissedRecurring] };
+}
+
 export function normalizeSnapshot(profile, billing, payload) {
   const householdId = profile?.household?.id;
   if (!householdId || !profile.user?.id || !Array.isArray(profile.members) || billing?.household_id !== householdId || payload?.household_id !== householdId) throw new DataError('HOUSEHOLD_CHANGED');
@@ -140,17 +154,6 @@ export function normalizeSnapshot(profile, billing, payload) {
     const prior = historyByDate.get(date);
     if (!prior || Number(row.version) >= prior.version) historyByDate.set(date, { date, assets, liabilities, cents: assets - liabilities, version: Number(row.version) || 0 });
   }
-  // The iPhone's subscription choices ("not a subscription" / "add as one"),
-  // applied in server version order as SyncManager.applyRemoteRecurringOverrides does.
-  const manualRecurring = new Set(), dismissedRecurring = new Set();
-  for (const row of rows(changes.recurring_overrides || [])) {
-    belongs(row, householdId);
-    const key = row.merchant_key;
-    if (typeof key !== 'string') continue;
-    if (flag(row.is_deleted)) { manualRecurring.delete(key); dismissedRecurring.delete(key); }
-    else if (row.override_type === 'manual') { dismissedRecurring.delete(key); manualRecurring.add(key); }
-    else if (row.override_type === 'dismissed') { manualRecurring.delete(key); dismissedRecurring.add(key); }
-  }
   return {
     profile, billing: { hasAccess: billing.has_access === true, status: text(billing.status), expiresAt: billing.access_expires_at || null, isPurchaser: billing.is_purchaser === true ? true : billing.is_purchaser === false ? false : null, productId: text(billing.product_id), trialEndsAt: billing.trial_ends_at || null },
     settings, transactions, skippedTransactions, categories, accounts, history: [...historyByDate.values()].sort((a, b) => a.date.localeCompare(b.date)), householdId,
@@ -160,7 +163,7 @@ export function normalizeSnapshot(profile, billing, payload) {
       retirement: preferences.get('candor_retirement_plan') ?? null, loans: preferences.get('candor_debt_loans') ?? null,
       ownership: preferences.get('candor_ownership_split') ?? null,
       nicknames: plainObject(preferences.get('candor_account_nicknames')), hideIdle: preferences.get('candor_hide_idle_accounts') === true,
-      recurring: { manual: [...manualRecurring], dismissed: [...dismissedRecurring] },
+      recurring: recurringChoices(settings.recurring_overrides),
     },
     bankAccounts: [], banksUnavailable: null,
   };

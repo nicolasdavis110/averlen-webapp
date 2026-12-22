@@ -89,3 +89,37 @@ test('a partial save is never reported as success', async () => {
   assert.equal(events.filter(e => e.phase === 'ready').length, 1);
   connection.dispose();
 });
+
+test('subscription receipts replace only the reviewed choice and supply the next edit version without a full reload', async () => {
+  const data = fixture(), household_id = data.profile.household.id;
+  const old = { id:'old', merchant_key:'first', override_type:'manual', household_id, version:7 };
+  const other = { ...old, id:'other', merchant_key:'other', version:8 };
+  data.payload.changes.recurring_overrides = [old, other];
+  const add = await change('recurring_overrides', null, { merchant_key:'replacement', override_type:'dismissed' });
+  const remove = await change('recurring_overrides', old, null);
+  const { connection, snapshot, events } = await session(data, {
+    accepted:[{ id:remove.id, op:'delete', version:'10' }, { id:add.id, op:'upsert', version:'9' }], rejected:[],
+  });
+  await connection.saveSettings(snapshot, { changes:{ recurring_overrides:[add,remove] } });
+  assert.deepEqual(snapshot.plans.recurring, { manual:['other'], dismissed:['replacement'] });
+  const [untouched, replacement] = snapshot.settings.recurring_overrides;
+  assert.deepEqual(untouched, other);
+  assert.equal(replacement.household_id, household_id);
+  assert.equal((await change('recurring_overrides', replacement, null)).base_version, 9);
+  assert.equal(events.filter(e => e.phase === 'ready').length, 1);
+  connection.dispose();
+});
+
+test('unconfirmed subscription receipts leave the existing plan and totals intact', async () => {
+  for (const version of [undefined, 0, 'invalid', 2.5, true]) {
+    const data = fixture();
+    const add = await change('recurring_overrides', null, { merchant_key:'new', override_type:'manual' });
+    const { connection, snapshot } = await session(data, {
+      accepted:[{ id:add.id, op:'upsert', version }], rejected:[],
+    });
+    await assert.rejects(connection.saveSettings(snapshot, { changes:{ recurring_overrides:[add] } }), { code:'SAVE_UNCONFIRMED' });
+    assert.deepEqual(snapshot.plans.recurring, { manual:[], dismissed:[] });
+    assert.deepEqual(snapshot.settings.recurring_overrides, []);
+    connection.dispose();
+  }
+});

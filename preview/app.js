@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=a553360b39';
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=a553360b39';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=a553360b39';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=a553360b39';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=a553360b39';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=a553360b39';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=a553360b39';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=431f547441';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=431f547441';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=431f547441';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=431f547441';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=431f547441';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=431f547441';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=431f547441';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=a553360b39';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=431f547441';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -315,6 +315,38 @@ function subscriptionsCard() {
 function canEditPlan() {
   return !isLivePage || (state.liveData?.billing?.hasAccess && !state.liveData.recordsUnavailable);
 }
+// Keep feedback visible if the list is closed while a review is saving.
+const planNotice = document.createElement('div');
+planNotice.className = 'plan-notice';
+let planNoticeTimer;
+const savingPlan = () => planNotice.dataset.state === 'saving';
+function clearPlanNotice() {
+  clearTimeout(planNoticeTimer);
+  planNotice.remove();
+  planNotice.replaceChildren();
+  delete planNotice.dataset.state;
+}
+function placePlanNotice() {
+  if (!planNotice.dataset.state) return;
+  if (dialog.open) document.querySelector('#dialog-body').before(planNotice);
+  else document.body.append(planNotice);
+}
+function planFeedback(status, message) {
+  clearTimeout(planNoticeTimer);
+  planNotice.dataset.state = status;
+  planNotice.setAttribute('role', status === 'error' ? 'alert' : 'status');
+  placePlanNotice();
+  planNotice.innerHTML = (savingPlan() ? '<span class="spinner" aria-hidden="true"></span>' :
+    status === 'saved' ? icon('check') : '') + `<span>${esc(message)}</span>`;
+  if (status === 'saved') planNoticeTimer = setTimeout(clearPlanNotice, 5000);
+  if (status === 'error') {
+    const dismiss = document.createElement('button');
+    dismiss.className = 'text-button';
+    dismiss.textContent = 'Dismiss';
+    dismiss.onclick = clearPlanNotice;
+    planNotice.append(dismiss);
+  }
+}
 function showSubscriptions() {
   const { items, active, total, changes } = subscriptionReport();
   function section(title, plans) {
@@ -323,7 +355,7 @@ function showSubscriptions() {
       <div><strong>${esc(p.merchantName)}</strong><strong>${planMoney(p.amount)}</strong></div>
       <small>${p.cycle.label} · ${planMoney(monthlyEquivalent(p))}/mo · ${p.reason}</small>
       <small>Last ${planDate(p.lastAt)} · Expected ${planDate(p.nextAt)}</small>
-      <div>${canEditPlan() ? `<button class="text-button" data-plan-edit="${esc(p.id)}">${p.status === 'active' ? 'Edit plan' : 'Review'}</button>` : ''}
+      <div>${canEditPlan() ? `<button class="text-button" data-plan-edit="${esc(p.id)}" ${savingPlan() ? 'disabled' : ''}>${p.status === 'active' ? 'Edit plan' : 'Review'}</button>` : ''}
       <button class="text-button" data-subscription="${esc(p.id)}">View charges (${p.ids.length})</button></div></div>`).join('')}`;
   }
   openDialog('Subscriptions', `<div class="subscriptions-summary"><div><strong>${active.length} active</strong><small>${planMoney(total * 12)}/year estimated</small></div><strong>${planMoney(total)}/mo</strong></div>
@@ -337,9 +369,11 @@ function trackButton(tx) {
   if (!canEditPlan() || tx.deleted || tx.excluded || tx.transfer || tx.income || (tx.signedCents ?? tx.cents) <= 0 ||
       tx.date > asOf || !String(tx.merchantName ?? tx.merchant).trim()) return '';
   const tracked = subscriptionReport(currentMonth).items.find(p => p.ids.includes(tx.id));
-  return `<button class="button" data-plan-tx="${esc(tx.id)}">${tracked ? 'Review subscription' : 'Mark as subscription'}</button>`;
+  return `<button class="button" data-plan-tx="${esc(tx.id)}" ${savingPlan() ? 'disabled' : ''}>${tracked ? 'Review subscription' : 'Mark as subscription'}</button>`;
 }
 function editPlan(id, fromTx) {
+  if (savingPlan()) return;
+  clearPlanNotice();
   const live = state.liveData;
   const tx = rows.find(row => row.id === id);
   if (!tx || !canEditPlan() || (fromTx && !trackButton(tx))) return;
@@ -367,7 +401,7 @@ function editPlan(id, fromTx) {
   update();
   form.onsubmit = async event => {
     event.preventDefault();
-    if (dialog.dataset.busy || live !== state.liveData) return;
+    if (savingPlan() || !dialog.open || !form.isConnected || live !== state.liveData) return;
     const hide = event.submitter?.value === 'hide';
     const ids = new Set(plan.ids.map(value => value.toLowerCase()));
     const previous = live ? (live.settings.recurring_overrides || []).filter(row => !row.is_deleted) :
@@ -378,32 +412,35 @@ function editPlan(id, fromTx) {
     const key = `avp1:${plan.id.toLowerCase()}:${cycle().value}:${day}:${revision}`;
     const error = form.querySelector('[role=alert]');
     if (!readChoice(key)) { error.textContent = 'Check this plan and renewal date.'; return; }
-    dialog.dataset.busy = 'true';
-    const close = document.querySelector('#close-dialog');
-    close.disabled = true;
-    for (const control of form.elements) control.disabled = true;
+    const name = plan.merchantName;
+    planFeedback('saving', `Saving your choice for ${name}…`);
+    if (fromTx) dialog.close();
+    else showSubscriptions();
     try {
       if (live) {
         const create = await change('recurring_overrides', null, { merchant_key: key, override_type: hide ? 'dismissed' : 'manual' });
         const remove = await Promise.all(old.map(row => change('recurring_overrides', row, null)));
-        if (!form.isConnected || !dialog.open || state.liveData !== live) return;
+        if (state.liveData !== live) return;
         await liveConnection.saveSettings(live, { changes: { recurring_overrides: [create, ...remove] } });
+        if (state.liveData !== live) return;
       } else {
         for (const list of ['manual', 'dismissed']) samplePlans[list] = samplePlans[list].filter(k => !ids.has(readChoice(k)?.anchor));
         samplePlans[hide ? 'dismissed' : 'manual'].push(key);
-        subscriptionsCache.key = '';
-        dialog.close();
-        render();
       }
-      if (state.session && state.route === 'home' && !fromTx && (!live || live.householdId === state.liveData?.householdId)) showSubscriptions();
-      announce(hide ? 'Tracking stopped.' : 'Subscription confirmed.');
     } catch {
-      error.textContent = 'Couldn’t confirm your changes. Reload to check what was saved.';
-    } finally {
-      delete dialog.dataset.busy;
-      close.disabled = false;
-      for (const control of form.elements) control.disabled = false;
+      if (state.liveData !== live) return;
+      planFeedback('error', `Couldn’t confirm your choice for ${name}. Reload to check what was saved.`);
+      dialog.querySelectorAll('[data-plan-edit], [data-plan-tx]').forEach(button => button.disabled = false);
+      return;
     }
+    subscriptionsCache.key = comingUpCache.key = '';
+    const confirmation = hide ? (plan.status === 'possible' ? 'Marked as not a subscription' : 'Tracking stopped') :
+      (plan.status === 'overdue' ? 'Confirmed active' : 'Subscription confirmed');
+    planFeedback('saved', `${name} · ${confirmation}`);
+    if (state.route === 'home') home();
+    if (dialog.open && dialog.querySelector('.subscriptions-summary')) showSubscriptions();
+    const track = dialog.querySelector('[data-plan-tx]');
+    if (track) track.outerHTML = trackButton(rows.find(row => row.id === track.dataset.planTx));
   };
 }
 
@@ -2078,6 +2115,7 @@ function showSettingsInfo() {
 }
 
 function resetSample() {
+  clearPlanNotice();
   samplePlans = { manual: [], dismissed: [] };
   subscriptionsCache.key = '';
   sampleSettings = freshSampleSettings();
@@ -2164,6 +2202,7 @@ function openDialog(title, body) {
   document.querySelector('#dialog-body').innerHTML = body;
   if (!dialog.open) dialog.showModal();
   else document.querySelector('#close-dialog').focus();
+  placePlanNotice();
 }
 function openAbout() {
   if (isLivePage) { openDialog('Averlen on the web', '<p class="subtle">Your saved Averlen records are available here using your existing account. Manage categories, rules, and deleted transactions in Settings. You can also manage your AI sharing choice, ask questions where available, export records and request account deletion. Bank linking and transaction entry remain in the iPhone or iPad app.</p><p class="note">Account deletion and data export use the same server permissions as the app and require you to confirm your identity.</p>'); return; }
@@ -2219,6 +2258,7 @@ function showMonthlyReport() {
 }
 
 function clearLiveRecords() {
+  clearPlanNotice();
   Object.assign(state, resetDashboard());
   comingUpCache = { key: '', report: null };
   subscriptionsCache = { key: '', items: [] };
@@ -2380,6 +2420,7 @@ document.querySelector('#about-preview').addEventListener('click', openAbout);
 document.querySelector('#close-dialog').addEventListener('click', () => dialog.close());
 dialog.addEventListener('cancel', event => { if (dialog.dataset.busy === 'true') event.preventDefault(); });
 dialog.addEventListener('close', () => {
+  placePlanNotice();
   if (!dialog.open) dialog.querySelector('#ask-card')?.remove();
   dialog.querySelectorAll('input[type=password]').forEach(input => { input.value = ''; });
 });

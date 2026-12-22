@@ -1,7 +1,7 @@
-import { mergeLoanEdits } from '../preview/planning.js?v=a553360b39';
-import { MAX_HISTORY } from '../preview/conversation.js?v=a553360b39';
-import { createIdleGuard } from './idle.js?v=a553360b39';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=a553360b39';
+import { mergeLoanEdits } from '../preview/planning.js?v=431f547441';
+import { MAX_HISTORY } from '../preview/conversation.js?v=431f547441';
+import { createIdleGuard } from './idle.js?v=431f547441';
+import { normalizeSnapshot, normalizeBankAccounts, recurringChoices } from './data.js?v=431f547441';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -453,6 +453,25 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
               !sent.every(item => result.accepted.some(ack => ack.id === item.id && ack.op === item.op && (!item.purge || ack.purged === true) &&
                 (!providerPurge || (result.provider_purge_protocol === 2 && ack.provider_purge_confirmed === true))))) {
             throw new ConnectionError('SAVE_CONFLICT');
+          }
+          // A plan review writes one new choice and retires prior choices.
+          // The receipts supply the versions needed for the next edit. Keep the
+          // current screen and avoid downloading every transaction on each click.
+          if (changes.recurring_overrides?.length === sent.length && sent.length) {
+            const versions = new Map(result.accepted.map(({ id, version }) =>
+              [id, typeof version === 'string' && /^\d+$/.test(version) ? Number(version) : version]));
+            if (versions.size !== sent.length || !sent.every(item =>
+                Number.isSafeInteger(versions.get(item.id)) && versions.get(item.id) > item.base_version)) {
+              throw new ConnectionError('SAVE_UNCONFIRMED');
+            }
+            const overrides = expected.settings.recurring_overrides.filter(row => !versions.has(row.id));
+            for (const item of sent) {
+              if (item.op === 'upsert') overrides.push({ ...item.data, household_id: expected.householdId, version: versions.get(item.id) });
+            }
+            const recurring = recurringChoices(overrides);
+            expected.settings.recurring_overrides = overrides;
+            expected.plans.recurring = recurring;
+            return;
           }
           // Pull server versions again without initiating any new bank balance reads.
           const payload = await request('/api/sync/pull?device_id=' + encodeURIComponent(device), { context });
