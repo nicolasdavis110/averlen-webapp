@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=d83be49fca';
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=d83be49fca';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=d83be49fca';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=d83be49fca';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=d83be49fca';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=d83be49fca';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=d83be49fca';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=06c7b69878';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=06c7b69878';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=06c7b69878';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=06c7b69878';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=06c7b69878';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=06c7b69878';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=06c7b69878';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=d83be49fca';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=06c7b69878';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -1102,11 +1102,25 @@ function retirementModel() {
     return {plan,issue:issue || 'Check for missing, duplicate or unavailable USD balances before using this projection.'};
   return { plan, balance, result: retirementProjection(plan, balance) };
 }
-const debtLoans = () => state.liveData ? parseLoans(state.liveData.plans.loans) : state.loans;
+function debtLoans() {
+  const live=state.liveData;
+  return live ? resolveLoans(parseLoans(live.plans.loans),live.bankAccounts,live.bankReadAt ? new Date(live.bankReadAt) : null) : state.loans;
+}
+function invalidLoans(loans) {
+  const raw=state.liveData?.plans.loans;
+  return raw!=null && (!Array.isArray(raw) || raw.length!==loans.length);
+}
+function trackedPortfolio(loans) {
+  const portfolio=debtPortfolio(loans,today);
+  if (invalidLoans(loans)) portfolio.incomplete=true;
+  return portfolio;
+}
 const gapHeadline = gap => gap > 0 ? `${compactDollars(Math.abs(gap))} ahead of goal` : gap < 0 ? `${compactDollars(Math.abs(gap))} behind goal` : 'Right on goal';
 const statusIcon = { onTrack: 'check', needsAttention: 'alert', offTrack: 'xCircle' };
 function debtSubline(portfolio) {
-  if (portfolio.debtFreeDate) return `Debt-free by ${monthYear(portfolio.debtFreeDate)}`;
+  if (portfolio.incomplete) return "Review tracked loans";
+  if (!portfolio.loanCount) return "All tracked loans paid off";
+  if (portfolio.debtFreeDate) return `Tracked loans paid off by ${monthYear(portfolio.debtFreeDate)}`;
   if (portfolio.anyNeverPaysOff) return 'A payment is too low to reach payoff';
   if (portfolio.anyHorizonExceeded) return 'Payoff exceeds the 100-year estimate';
   return `${compactDollars(portfolio.totalInterest)} in interest remaining`;
@@ -1116,10 +1130,10 @@ function planningCards() {
   const retirementCard = retirement.result
     ? `<button class="plan-card" data-action="retirement"><span class="plan-icon status-${retirement.result.status}">${icon(statusIcon[retirement.result.status])}</span><span><small class="plan-kicker">Retirement · <b class="status-${retirement.result.status}">${statusLabel[retirement.result.status]}</b></small><strong>${planningHeadline(retirement.result)}</strong><small>Projected ${compactDollars(retirement.result.projectedBalance)} ${retirement.plan.includesPartner ? 'when you turn' : 'at age'} ${retirement.result.laterRetirementAge}</small></span>${chevron}</button>`
     : `<button class="plan-card" data-action="retirement"><span class="plan-icon">${icon('trends')}</span><span><strong>${retirement.issue || retirement.unreadable ? 'Review retirement plan':'Plan your retirement'}</strong><small>${retirement.issue || (retirement.unreadable ? 'Open Retirement in the iPhone or iPad app to review your saved plan.' : 'Answer a short survey in the iPhone or iPad app to see if you’re on track.')}</small></span>${chevron}</button>`;
-  const portfolio = loans.length ? debtPortfolio(loans, today) : null;
+  const portfolio = loans.length || invalidLoans(loans) ? trackedPortfolio(loans) : null;
   const debtCard = portfolio
-    ? `<button class="plan-card" data-action="debt"><span class="plan-icon">${icon('down')}</span><span><small class="plan-kicker">Debt Payoff · ${portfolio.loanCount === 1 ? '1 loan' : `${portfolio.loanCount} loans`}</small><strong>${compactDollars(portfolio.totalBalance)} owed</strong><small>${debtSubline(portfolio)}</small></span>${chevron}</button>`
-    : `<button class="plan-card" data-action="debt"><span class="plan-icon">${icon('down')}</span><span><strong>Simulate your debt payoff</strong><small>Add a loan ${state.liveData ? 'in the iPhone or iPad app ' : ''}to see interest paid and how to pay it off faster.</small></span>${chevron}</button>`;
+    ? `<button class="plan-card" data-action="debt"><span class="plan-icon">${icon('down')}</span><span><small class="plan-kicker">Debt Payoff · ${portfolio.loanCount === 1 ? '1 loan' : `${portfolio.loanCount} loans`}</small><strong>${portfolio.incomplete ? "Check balances" : compactDollars(portfolio.totalBalance)+" owed"}</strong><small>${debtSubline(portfolio)}</small></span>${chevron}</button>`
+    : `<button class="plan-card" data-action="debt"><span class="plan-icon">${icon('down')}</span><span><strong>Simulate your debt payoff</strong><small>Add a loan to see interest paid and how to pay it off faster.</small></span>${chevron}</button>`;
   return retirementSwitch(retirementCard) + debtCard;
 }
 function wealth() {
@@ -1568,23 +1582,175 @@ function showRetirement() {
     state.retirement = next; state.retirementBalance = balance; wealth(); showRetirement(); announce('Sample projection updated.');
   });
 }
-function showDebt() {
-  const loans = debtLoans();
-  if (!loans.length) { openDialog('Simulate your debt payoff', `<p class="subtle">${state.liveData ? 'Add a loan in the iPhone or iPad app to see the interest you’ll pay and how extra payments help. Your loans will appear here once they sync.' : 'Add a loan to see interest paid and how to pay it off faster.'}</p>`); return; }
-  const portfolio = debtPortfolio(loans, today);
-  const loanCard = loan => {
-    const base = loanResult(loan, today);
-    const extra = state.liveData ? loan.savedExtraMonthlyPayment : state.debtExtra, lump = state.liveData ? loan.savedLumpSumPayment : 0;
-    const scenario = (extra > 0 || lump > 0) && !base.neverPaysOff && !base.isPaidOff ? payoffScenario(base, { extraMonthly: extra, lumpSum: lump }, today) : null;
-    const payoff = base.isPaidOff ? 'Paid off' : base.neverPaysOff ? 'Payment doesn’t cover the interest' : base.horizonExceeded ? 'Beyond the 100-year estimate' : `Paid off ${monthYear(base.payoffDate)}`;
-    return `<section class="loan-card"><div class="loan-head"><div><strong>${esc(loan.name)}</strong><small>${loanKindName(loan.kind)} · ${loan.annualInterestRate}% APR</small></div><strong>${dollars(base.currentBalance)}</strong></div><div class="definition"><span>Monthly payment${base.usedComputedPayment ? ' (estimated)' : ''}</span><strong>${dollars(base.payment)}</strong></div><div class="definition"><span>Payoff</span><strong>${payoff}</strong></div><div class="definition"><span>Interest remaining</span><strong>${dollars(base.interestRemaining)}</strong></div>${scenario ? `<div class="success-note">With ${extra > 0 ? `${dollars(extra)}/mo extra` : ''}${extra > 0 && lump > 0 ? ' and ' : ''}${lump > 0 ? `${dollars(lump)} now` : ''}: ${scenario.monthsSaved} month${scenario.monthsSaved === 1 ? '' : 's'} sooner · ${dollars(scenario.interestSaved)} less interest</div>` : ''}</section>`;
+const debtMoney = n => exactMoney(Math.round(n*100));
+const debtDate = d => d.toLocaleDateString('en-US',{day:'numeric',month:'short',year:'numeric'});
+const dateFromInput = value => loanDate(Number(value.replaceAll('-','')));
+const swiftTime = date => (date.getTime()-Date.UTC(2001,0,1))/1000;
+const debtField = (name,label,value='',type='number',attrs='') =>
+  `<label class="form-field">${label}<input name="${name}" type="${type}" value="${esc(value)}" ${type==='number'?'min="0" step=".01" max="999999999.99"':''} ${attrs}></label>`;
+const debtLine = (label,value) => `<div class="definition"><span>${label}</span><strong>${value}</strong></div>`;
+
+async function saveLoanEdit(form,live,index,patch) {
+  const close=document.querySelector('#close-dialog'), status=form.querySelector('[role=alert]');
+  if (dialog.dataset.busy==='true') return;
+  const controls=[...form.elements].filter(c=>!c.disabled);
+  close.disabled=true; dialog.dataset.busy='true'; controls.forEach(c=>c.disabled=true);
+  try {
+    if (live) {
+      const raw=live.plans.loans ?? [], key='candor_debt_loans';
+      if (!Array.isArray(raw) || raw.length!==parseLoans(raw).length || index>raw.length) throw Error();
+      const next=raw.slice();
+      next[index]={...next[index],...patch,updatedAt:swiftTime(new Date())};
+      if (parseLoans(next).length!==next.length) throw Error();
+      const rows=live.settings.user_preferences.filter(row=>row.pref_key===key);
+      if (rows.length>1) throw Error();
+      const edit=await change('user_preferences',rows[0],{pref_key:key,pref_value:{v:next}});
+      if (!form.isConnected || !dialog.open || live!==state.liveData) return;
+      await liveConnection.saveSettings(live,{changes:{user_preferences:[edit]}});
+      if (state.liveData?.householdId!==live.householdId || state.liveData?.profile.user.id!==live.profile.user.id) return;
+    } else {
+      state.loans[index]={...state.loans[index],...patch};
+    }
+    if (state.route==='wealth') { wealth(); showDebt(); }
+    announce('Saved to Debt Payoff.');
+  } catch {
+    status.textContent='Unable to confirm the save. Refresh and check your household loans before retrying.';
+  } finally {
+    close.disabled=false; delete dialog.dataset.busy; controls.forEach(c=>c.disabled=false);
+  }
+}
+
+function editLoan(live,index,l) {
+  const bank=live?.bankAccounts.find(a=>a.id===l?.connectedAccountId && a.type==='loan');
+  const available=bank && !bank.missingBalance && bank.currency==='USD' && live.bankReadAt;
+  const start=l?.startDate || today;
+  const stamp=loanDate(l?.balanceDay) || today;
+  const originalDue=loanDate(l?.dueDay);
+  const upcoming=originalDue ? addMonthsTo(originalDue,originalDue>stamp ? 0 : monthsElapsed(originalDue,stamp,1200)+1) : null;
+  openDialog(l?'Review loan':'Add a loan',`<form id="debt-edit" class="debt-editor">
+    ${debtField('title','Loan name',l?.name || '','text','required maxlength="120"')}
+    <label class="form-field">Loan type<select name="kind">${['mortgage','auto','student','personal','other'].map(k=>`<option value="${k}" ${k===l?.kind?'selected':''}>${loanKindName(k)}</option>`).join('')}</select></label>
+    <div class="form-grid">${debtField('principal','Original amount ($)',l?.originalPrincipal ?? '','number','required')}
+    <label class="form-field">Loan interest rate (%)<input name="rate" type="number" required min="0" max="100" step="any" value="${l?.annualInterestRate ?? ''}"></label>
+    <label class="form-field">Term in months<input name="term" type="number" required min="1" max="1200" step="1" value="${l?.termMonths ?? ''}"></label>
+    ${debtField('start','Start date',localDateKey(start),'date',`required max="${asOf}"`)}</div>
+    ${debtField('payment','Monthly principal and interest ($)',l?.monthlyPayment || '')}
+    <p class="note">Exclude fees, taxes and insurance. Leave blank to estimate the standard payment from the full term and loan rate.</p>
+    ${available?`<label class="toggle-row"><input type="checkbox" name="follow" ${l.followBank?'checked':''}>Use the latest bank balance</label>`:''}
+    ${l?.currentBalanceOverride!=null && !l.balanceDay ? '<p class="note">This balance has no date. Check the amount and date before saving.</p>' : ''}
+    <div class="form-grid">${debtField('balance','Current balance ($)',l?.currentBalanceOverride ?? '')}
+    ${debtField('asof','Balance as of',localDateKey(stamp),'date',`max="${asOf}"`)}
+    ${debtField('due','Next payment (optional)',upcoming?localDateKey(upcoming):'','date')}</div>
+    <p class="note">Include payments through the balance date. Enter zero if paid off. Without a balance, manual loans use the original monthly schedule.</p>
+    <label class="toggle-row"><input required type="checkbox">I checked the USD amounts, dates and fixed-rate terms.</label>
+    <p class="form-error" role="alert"></p>
+    <div class="button-row"><button class="button primary">Save loan</button><button type="button" class="button" data-back>Cancel</button></div>
+    </form>`);
+  const form=dialog.querySelector('#debt-edit'), f=form.elements;
+  form.querySelector('[data-back]').onclick=showDebt;
+  function syncBank() {
+    f.balance.disabled=f.asof.disabled=!!f.follow?.checked;
+    if (f.follow?.checked) {
+      f.balance.value=Math.abs(bank.balance); f.asof.value=localDateKey(new Date(live.bankReadAt));
+    }
+  }
+  if (f.follow) { f.follow.onchange=syncBank; syncBank(); }
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const error=msg=>form.querySelector('[role=alert]').textContent=msg;
+    const balance=f.balance.value==='' ? null : Number(f.balance.value), principal=Number(f.principal.value);
+    const start=dateFromInput(f.start.value), stamp=dateFromInput(f.asof.value), due=dateFromInput(f.due.value);
+    if (!f.title.value.trim() || principal<=0 || !start || !loanDate(loanDay(start))) return error('Check the name, loan amount and date.');
+    if (bank?.currency && bank.currency!=='USD') return error('Only USD loans are supported.');
+    if (l?.connectedAccountId && balance==null) return error('Enter a confirmed USD balance for this connected loan.');
+    if (balance!=null && (!stamp || stamp<start || balance>2*principal)) return error('Check the current balance and its date.');
+    if (due && (balance==null || (balance>0 && due<=stamp))) return error('Enter a balance and a payment date after the balance date.');
+    const patch={name:f.title.value.trim(),kind:f.kind.value,originalPrincipal:principal,termMonths:Number(f.term.value),
+      annualInterestRate:Number(f.rate.value),monthlyPayment:Number(f.payment.value),startDate:swiftTime(start),startDay:loanDay(start),
+      currentBalanceOverride:balance,balanceDay:balance==null?null:loanDay(stamp),dueDay:due && balance>0?loanDay(upcoming && loanDay(due)===loanDay(upcoming) ? originalDue : due):null,followBank:!!f.follow?.checked};
+    if (!l) Object.assign(patch,{id:crypto.randomUUID().toUpperCase(),createdAt:swiftTime(new Date())});
+    await saveLoanEdit(form,live,index,patch);
   };
-  openDialog('Debt payoff', `<div class="stats debt-stats"><div><div class="stat-label">Owed</div><div class="stat-value">${compactDollars(portfolio.totalBalance)}</div></div><div><div class="stat-label">Monthly</div><div class="stat-value">${compactDollars(portfolio.monthlyTotal)}</div></div></div><p class="subtle">${debtSubline(portfolio)}.</p>${state.liveData ? '' : `<form id="debt-form" class="inline-form">${formField('debt-extra', 'Try an extra monthly payment ($)', state.debtExtra)}<button class="button" type="submit">Compare</button></form>`}${loans.map(loanCard).join('')}<p class="note">A fixed rate with monthly interest; the final payment is trimmed to the balance. No fees, new charges, or rate changes. ${state.liveData ? 'Saved extra payments come from the iPhone or iPad app, where loans are edited.' : 'Sample loans match the app’s demo.'}</p>`);
-  document.querySelector('#debt-form')?.addEventListener('submit', event => {
-    event.preventDefault(); const value = Number(document.querySelector('#debt-extra').value);
-    if (!Number.isFinite(value) || value < 0 || value > 1e7) return;
-    state.debtExtra = value; showDebt();
-  });
+}
+
+function showDebt() {
+  const live=state.liveData, loans=debtLoans(), portfolio=trackedPortfolio(loans);
+  const malformed=invalidLoans(loans);
+  const editable=!malformed && (!live || (live.billing.hasAccess && !live.recordsUnavailable));
+  const cards=loans.map((l,i)=>({l,i,b:loanResult(l,today)}));
+  const closed=cards.filter(({b})=>!b.review && b.isPaidOff);
+  const active=cards.filter(({b})=>b.review || !b.isPaidOff);
+  function card({l,i,b}) {
+    const amount=b.review ? 'Review' : debtMoney(b.currentBalance);
+    const edit=editable && live ? `<button class="button" data-edit-loan="${i}">Edit loan</button>`:'';
+    const head=`<div class="loan-head"><div><strong>${esc(l.name)}</strong><small>${loanKindName(l.kind)} · ${l.annualInterestRate}% interest</small></div><strong>${amount}</strong></div>`;
+    if (b.review || b.isPaidOff) return `<section class="loan-card">${head}<p class="subtle">${esc(b.review || 'Paid off')}</p>${edit}</section>`;
+    const status=b.neverPaysOff ? 'Payment must exceed monthly interest' : b.horizonExceeded ? 'Beyond 100 years' : monthYear(b.payoffDate);
+    const stamp=loanDate(l.balanceDay), goal=loanDate(l.targetDay) || addMonthsTo(today,60);
+    const x=l.savedExtraMonthlyPayment || 0, y=l.savedLumpSumPayment || 0;
+    const mode=l.comparison || (y ? (x ? 'choose':'once') : 'monthly');
+    return `<section class="loan-card">${head}
+      <small class="subtle">${stamp ? `${l.followBank?'Bank':'Entered'} balance as of ${debtDate(stamp)} · later payments estimated` : 'Estimated from original schedule'}</small>
+      ${debtLine(b.usedComputedPayment?'Est. monthly payment':'Monthly payment',debtMoney(b.payment))}
+      ${debtLine('Next payment',debtDate(addMonthsTo(b.anchor,b.nextIndex)))}
+      ${debtLine('Payoff',status)}
+      ${debtLine('Interest remaining',b.neverPaysOff || b.horizonExceeded ? 'Unavailable' : debtMoney(b.interestRemaining))}
+      ${b.neverPaysOff || b.horizonExceeded ? '' : debtLine('Est. final payment',debtMoney(b.lastPayment))}
+      <details class="debt-tools" ${x || y || l.targetDay || active.length===1 ? 'open':''}><summary>Compare payments &amp; set a payoff date</summary>
+      <form class="debt-editor" data-loan="${i}">
+      <label class="form-field">Strategy<select name="mode">
+      ${[['choose','Choose which amounts to include'],['monthly','Monthly'],['once','One-time'],['both','Both']].filter(([k])=>k!=='choose'||mode==='choose').map(([k,label])=>`<option value="${k}" ${k===mode?'selected':''}>${label}</option>`).join('')}</select></label>
+      <div class="form-grid">${debtField('extra','Extra per month ($)',x||'') }${debtField('lump','Pay now ($)',y||'')}</div>
+      <button type="button" class="button" data-full>Try full payoff</button>
+      <div class="success-note" data-impact aria-live="polite"></div>
+      ${debtField('goal','When do you want to be debt-free?',localDateKey(goal<today?addMonthsTo(today,60):goal),'date',`min="${asOf}" required`)}
+      <div data-target aria-live="polite"></div><button type="button" class="button" data-use>Try this payment</button>
+      <p class="form-error" role="alert"></p>
+      ${editable ? '<button class="button primary" type="submit">Save comparison</button>':''}
+      </form></details>${edit}</section>`;
+  }
+  openDialog('Debt payoff',`${malformed?'<p class="preview-note">Some saved loans could not be read. Changes and totals are paused.</p>':''}
+    ${loans.length?`<div class="stats debt-stats">${[['Owed',portfolio.totalBalance],['Monthly',portfolio.monthlyTotal]].map(([label,n])=>`<div><div class="stat-label">${label}</div><div class="stat-value">${portfolio.incomplete?'—':compactDollars(n)}</div></div>`).join('')}</div><p class="subtle">${debtSubline(portfolio)}.</p>`:'<p class="subtle">Add a fixed-rate installment loan to estimate payoff and interest.</p>'}
+    ${active.map(card).join('')}
+    ${closed.length?`<details class="debt-tools"><summary>Paid off (${closed.length})</summary>${closed.map(card).join('')}</details>`:''}
+    ${live && editable?'<button class="button" data-add-loan>Add a loan</button>':''}
+    <p class="note">Fixed rate, monthly interest and no fees. Extra payments go to principal. Your comparison never makes payments or changes the balance. Check the actual payoff with your lender.</p>`);
+  const add=dialog.querySelector('[data-add-loan]');
+  if (add) add.onclick=()=>editLoan(live,loans.length,null);
+  for (const button of dialog.querySelectorAll('[data-edit-loan]')) {
+    const index=Number(button.dataset.editLoan);
+    button.onclick=()=>editLoan(live,index,loans[index]);
+  }
+  for (const form of dialog.querySelectorAll('[data-loan]')) {
+    const index=Number(form.dataset.loan), b=cards[index].b, f=form.elements;
+    const full=form.querySelector('[data-full]'), use=form.querySelector('[data-use]');
+    const impact=form.querySelector('[data-impact]'), target=form.querySelector('[data-target]');
+    function update() {
+      const mode=f.mode.value;
+      f.extra.disabled=f.extra.parentNode.hidden=!['monthly','both'].includes(mode);
+      f.lump.disabled=f.lump.parentNode.hidden=full.hidden=!['once','both'].includes(mode);
+      const extra=f.extra.disabled?0:Number(f.extra.value), lump=f.lump.disabled?0:Math.min(b.currentBalance,Number(f.lump.value));
+      const s=payoffScenario(b,{extraMonthly:extra,lumpSum:lump},today);
+      const goal=dateFromInput(f.goal.value), payment=targetPayment(b,goal);
+      target.innerHTML=payment==null?'Choose a date from the next payment through 100 years.':
+        debtLine('Monthly payment needed',debtMoney(payment))+'<small>From the next payment, without a lump sum.</small>';
+      use.hidden=payment==null || payment<=b.payment;
+      use.onclick=()=>{ f.mode.value='monthly'; f.extra.value=(Math.ceil((payment-b.payment)*100)/100).toFixed(2); update(); };
+      const valid=f.extra.validity.valid && f.lump.validity.valid && mode!=='choose';
+      impact.textContent=!valid?'Choose a strategy and check the amounts.' : !extra && !lump ? 'Enter an amount to see the effect.' :
+        s.neverPaysOff?'This payment cannot reduce the balance.' : s.horizonExceeded?'Payoff still exceeds 100 years.' :
+        [lump?`${debtMoney(lump)} applied now`:'',extra && s.months?`${debtMoney(b.payment+extra)}/month`:'',
+         s.months?`Paid off by ${monthYear(s.payoffDate)}`:'Paid off today',
+         s.comparable ? `${s.monthsSaved} month${s.monthsSaved===1?'':'s'} sooner · ${debtMoney(s.interestSaved)} less interest` : `${debtMoney(s.interest)} estimated interest`].filter(Boolean).join(' · ');
+      const save=form.querySelector('.primary');
+      if (save) save.disabled=!valid || payment==null;
+      return valid && goal && payment!=null ? {comparison:mode,savedExtraMonthlyPayment:extra,savedLumpSumPayment:Math.ceil(lump*100-1e-8)/100,targetDay:loanDay(goal)} : null;
+    }
+    full.onclick=()=>{ f.lump.value=(Math.ceil(b.currentBalance*100-1e-8)/100).toFixed(2); update(); };
+    form.oninput=update;
+    form.onsubmit=event=>{ event.preventDefault(); const patch=update(); if (editable && patch) saveLoanEdit(form,live,index,patch); };
+    update();
+  }
 }
 const initialsFor = name => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join('') || 'A';
 // ── Settings (mirrors SettingsView.swift's profile card and sections) ──
@@ -1983,7 +2149,7 @@ function openDialog(title, body) {
   else document.querySelector('#close-dialog').focus();
 }
 function openAbout() {
-  if (isLivePage) { openDialog('Averlen on the web', '<p class="subtle">Your saved Averlen records are available here using your existing account. Manage categories, rules, and deleted transactions in Settings. You can also manage your AI sharing choice, ask questions where available, export records and request account deletion. Bank refresh, transaction entry, and planning changes remain in the iPhone or iPad app.</p><p class="note">Account deletion and data export use the same server permissions as the app and require you to confirm your identity.</p>'); return; }
+  if (isLivePage) { openDialog('Averlen on the web', '<p class="subtle">Your saved Averlen records are available here using your existing account. Manage categories, rules, and deleted transactions in Settings. You can also manage your AI sharing choice, ask questions where available, export records and request account deletion. Bank linking and transaction entry remain in the iPhone or iPad app.</p><p class="note">Account deletion and data export use the same server permissions as the app and require you to confirm your identity.</p>'); return; }
   openDialog('Averlen for the web', `<p class="subtle">Explore Home, Activity, Trends, Wealth, and account management using synthetic data. Sample changes reset on reload.</p><p class="note">Live sign-in, bank access, and actual account deletion are not connected. The login screen and deletion sequence demonstrate those flows without asking for real credentials.</p><div class="button-row">${state.session ? '<a href="#settings" class="button">Preview settings</a><a href="#account" class="button">Account management</a>' : '<button class="button primary" data-action="start-demo">Explore sample account</button>'}</div>`);
 }
 

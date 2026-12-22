@@ -204,21 +204,60 @@ export function retirementProjection(plan, currentBalance) {
 export const statusLabel = { onTrack: 'On Track', needsAttention: 'Needs Attention', offTrack: 'Off Track' };
 
 // ── Debt ───────────────────────────────────────────────────────────
-const MAX_MONTHS = 1200, EPSILON = 0.01;
+const MAX_MONTHS = 1200, EPSILON = 0.00499999;
 const LOAN_KINDS = { mortgage: 'Mortgage', auto: 'Auto Loan', student: 'Student Loan', personal: 'Personal Loan', other: 'Other Loan' };
 export const loanKindName = kind => LOAN_KINDS[kind] || LOAN_KINDS.other;
+export const loanDay = d => d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
+export function loanDate(key) {
+  if (!Number.isInteger(key) || key < 10000101 || key > 99991231) return null;
+  const date = new Date(Math.floor(key/10000),Math.floor(key/100)%100-1,key%100,12);
+  return loanDay(date) === key ? date : null;
+}
+const validMoney = n => Number.isFinite(n) && n >= 0 && n <= 999999999.99;
 export function parseLoans(raw) {
   if (!Array.isArray(raw)) return [];
-  return raw.filter(loan => loan && typeof loan === 'object').map(loan => ({
-    id: String(loan.id || ''), name: typeof loan.name === 'string' && loan.name.trim() ? loan.name : 'Loan',
-    kind: LOAN_KINDS[loan.kind] ? loan.kind : 'other', connectedAccountId: typeof loan.connectedAccountId === 'string' ? loan.connectedAccountId : null,
-    originalPrincipal: finite(loan.originalPrincipal), annualInterestRate: finite(loan.annualInterestRate),
-    termMonths: integer(loan.termMonths, 0), monthlyPayment: finite(loan.monthlyPayment), startDate: swiftDate(loan.startDate),
-    currentBalanceOverride: loan.currentBalanceOverride == null ? null : finite(loan.currentBalanceOverride, null),
-    savedExtraMonthlyPayment: Math.max(0, finite(loan.savedExtraMonthlyPayment)), savedLumpSumPayment: Math.max(0, finite(loan.savedLumpSumPayment)),
-  })).filter(loan => loan.originalPrincipal > 0 && loan.annualInterestRate >= 0 && loan.annualInterestRate <= 100 && loan.termMonths >= 1 && loan.termMonths <= 1200 && loan.monthlyPayment >= 0 && loan.startDate);
+  const ids = new Set();
+  return raw.flatMap(l => {
+    if (!l || typeof l.id !== 'string' || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(l.id) || ids.has(l.id.toLowerCase()) ||
+        typeof l.name !== 'string' || !l.name.trim() || !Object.hasOwn(LOAN_KINDS,l.kind) ||
+        !validMoney(l.originalPrincipal) || l.originalPrincipal === 0 || !validMoney(l.monthlyPayment) ||
+        !Number.isFinite(l.annualInterestRate) || l.annualInterestRate < 0 || l.annualInterestRate > 100 ||
+        !Number.isInteger(l.termMonths) || l.termMonths < 1 || l.termMonths > MAX_MONTHS ||
+        ![l.startDate,l.createdAt,l.updatedAt].every(v=>Number.isFinite(v) && Math.abs(v)<253000000000) ||
+        [l.startDay,l.balanceDay,l.dueDay,l.targetDay].some(v=>v!=null && !loanDate(v)) ||
+        [l.savedExtraMonthlyPayment,l.savedLumpSumPayment].some(v=>v!=null && !validMoney(v)) ||
+        (l.connectedAccountId != null && (typeof l.connectedAccountId !== 'string' || !l.connectedAccountId)) ||
+        (l.comparison != null && !['monthly','once','both'].includes(l.comparison)) ||
+        (l.followBank != null && typeof l.followBank !== 'boolean') ||
+        (l.currentBalanceOverride != null && (!Number.isFinite(l.currentBalanceOverride) || l.currentBalanceOverride < 0 || l.currentBalanceOverride > 2*l.originalPrincipal))) return [];
+    ids.add(l.id.toLowerCase());
+    return [{...l, startDate:loanDate(l.startDay) || swiftDate(l.startDate), createdAt:swiftDate(l.createdAt),
+      savedExtraMonthlyPayment:l.savedExtraMonthlyPayment ?? 0, savedLumpSumPayment:l.savedLumpSumPayment ?? 0}];
+  });
 }
-const addMonthsTo = (date, months) => { const next = new Date(date); next.setMonth(next.getMonth() + months); return next; };
+// Use a view-only copy. Never sync a projected or refreshed balance as a manual entry.
+export function resolveLoans(loans, accounts, asOf) {
+  const seen=new Set();
+  return loans.map(l=>{
+    const id=l.connectedAccountId;
+    if (!id) return l;
+    if (seen.has(id)) return {...l,reviewReason:'Duplicate connected loan. Review in Edit.'};
+    seen.add(id);
+    if (l.followBank===false) return l;
+    const matches=accounts.filter(a=>a.id===id && a.type==='loan'), a=matches[0];
+    if (matches.length===1 && !a.missingBalance && a.currency==='USD' && Number.isFinite(a.balance) &&
+        Math.abs(a.balance)<=2*l.originalPrincipal && (l.followBank===true || a.balance===0) && asOf && loanDay(asOf)>=(l.balanceDay || 0))
+      return {...l,currentBalanceOverride:Math.abs(a.balance),balanceDay:loanDay(asOf)};
+    return {...l,reviewReason:l.followBank==null ? 'Review older loan terms and balance in Edit.' : 'Refresh the USD balance or enter it in Edit.'};
+  });
+}
+export function addMonthsTo(date, months) {
+  const next=new Date(date);
+  next.setDate(1);
+  next.setMonth(next.getMonth()+months);
+  next.setDate(Math.min(date.getDate(),new Date(next.getFullYear(),next.getMonth()+1,0).getDate()));
+  return next;
+}
 export function demoLoans(now = new Date()) {
   return [
     { id: 'demo-mortgage', name: 'Home Mortgage', kind: 'mortgage', connectedAccountId: null, originalPrincipal: 335000, annualInterestRate: 6.375, termMonths: 360, monthlyPayment: 2090, startDate: addMonthsTo(now, -52), currentBalanceOverride: null, savedExtraMonthlyPayment: 0, savedLumpSumPayment: 0 },
@@ -252,36 +291,56 @@ function balanceAfter(payments, principal, r, payment) {
   }
   return { balance: Math.max(0, balance), interestPaid };
 }
-const standardPayment = (principal, r, term) => term <= 0 ? 0 : r <= 0 ? principal / term : principal * r * (1 + r) ** term / ((1 + r) ** term - 1);
-// Calendar.dateComponents([.month]) counts whole months completed.
-export function monthsElapsed(start, now, term) {
-  let months = (now.getFullYear() - start.getFullYear()) * 12 + now.getMonth() - start.getMonth();
-  const anniversary = addMonthsTo(start, months);
-  if (anniversary > now) months--;
-  return Math.min(Math.max(0, months), term);
+const standardPayment = (principal,r,term) => {
+  const denominator = -Math.expm1(-term*Math.log1p(r));
+  return denominator>0 ? principal*(r/denominator) : principal/term;
+};
+function dueIndex(start,now) {
+  const n=(now.getFullYear()-start.getFullYear())*12+now.getMonth()-start.getMonth();
+  return n - Number(loanDay(addMonthsTo(start,n))>loanDay(now));
+}
+export function monthsElapsed(start,now,term) {
+  return Math.min(Math.max(0,dueIndex(start,now)),term);
+}
+export function targetPayment(b,goal) {
+  if (!goal || b.review || b.isPaidOff) return null;
+  const n=dueIndex(b.anchor,goal)-b.nextIndex+1;
+  if (n<1 || n>MAX_MONTHS) return null;
+  return Math.ceil(standardPayment(b.currentBalance,b.monthlyRate,n)*100-1e-8)/100;
 }
 export function loanResult(loan, now = new Date()) {
-  const r = loan.annualInterestRate / 100 / 12;
-  const usedComputedPayment = !(loan.monthlyPayment > 0.009);
-  const payment = usedComputedPayment ? standardPayment(loan.originalPrincipal, r, loan.termMonths) : loan.monthlyPayment;
-  const elapsed = monthsElapsed(loan.startDate, now, loan.termMonths);
-  const scheduled = balanceAfter(elapsed, loan.originalPrincipal, r, payment);
-  const currentBalance = Math.max(0, loan.currentBalanceOverride ?? scheduled.balance);
-  const principalPaid = Math.max(0, loan.originalPrincipal - currentBalance);
-  const interestPaid = loan.currentBalanceOverride == null ? scheduled.interestPaid : Math.max(0, payment * elapsed - principalPaid);
-  const payoff = amortizeLoan(currentBalance, r, payment);
-  return {
-    monthlyRate: r, payment, usedComputedPayment, monthsElapsed: elapsed, currentBalance, principalPaid, interestPaid,
-    monthsRemaining: payoff.months, payoffDate: addMonthsTo(now, payoff.months), interestRemaining: payoff.interest,
-    neverPaysOff: payoff.neverPaysOff, horizonExceeded: payoff.horizonExceeded, isPaidOff: currentBalance <= EPSILON,
-  };
+  const r = loan.annualInterestRate / 1200, usedComputedPayment = !(loan.monthlyPayment > 0.009);
+  const payment = usedComputedPayment ? standardPayment(loan.originalPrincipal,r,loan.termMonths) : loan.monthlyPayment;
+  const start=loan.startDate, snapshot=loanDate(loan.balanceDay) || loan.createdAt || now;
+  const hasBalance=loan.currentBalanceOverride!=null, due=hasBalance ? loanDate(loan.dueDay) : null, anchor=due || start;
+  const nextIndex=Math.max(due ? 0 : 1,dueIndex(anchor,now)+1);
+  const first=hasBalance ? Math.max(due ? 0 : 1,dueIndex(anchor,snapshot)+1) : 1;
+  const amount=loan.currentBalanceOverride ?? loan.originalPrincipal;
+  const history=balanceAfter(Math.max(0,Math.min(MAX_MONTHS,nextIndex-first)),amount,r,payment);
+  const currentBalance=history.balance<=EPSILON ? 0 : history.balance;
+  const payoff=amortizeLoan(currentBalance,r,payment), n=payoff.months;
+  const lastPayment=n && !payoff.horizonExceeded ? Math.min(payment,Math.max(0,currentBalance+payoff.interest-(n-1)*payment)) : 0;
+  const scheduled=monthsElapsed(start,now,loan.termMonths);
+  let review=loan.reviewReason || null;
+  if (hasBalance && !loan.balanceDay && amount>0) review='Confirm the balance and date in Edit.';
+  if (hasBalance && (loanDay(snapshot)>loanDay(now) || loanDay(snapshot)<loanDay(start))) review='Check the balance date.';
+  if (loanDay(start)>loanDay(now)) review='Check the loan start date.';
+  if (usedComputedPayment && (payment<=loan.originalPrincipal*r || !Number.isFinite(payment)) && amount>0) review='Check the payment and loan term.';
+  if (scheduled>=loan.termMonths && (!hasBalance || loanDay(snapshot)<loanDay(addMonthsTo(start,loan.termMonths))) &&
+      (currentBalance>0 || (!hasBalance && !usedComputedPayment && balanceAfter(loan.termMonths,loan.originalPrincipal,r,payment).balance>EPSILON)))
+    review='Term ended. Confirm the current balance and payment.';
+  return {anchor,nextIndex,review,lastPayment,monthlyRate:r,payment,usedComputedPayment,
+    monthsElapsed:!currentBalance && !hasBalance ? amortizeLoan(amount,r,payment).months : scheduled,
+    currentBalance,principalPaid:Math.max(0,loan.originalPrincipal-currentBalance),interestPaid:history.interestPaid,
+    monthsRemaining:n,payoffDate:n ? addMonthsTo(anchor,nextIndex+n-1) : now,interestRemaining:payoff.interest,
+    neverPaysOff:payoff.neverPaysOff,horizonExceeded:payoff.horizonExceeded,isPaidOff:currentBalance===0};
 }
 export function payoffScenario(baseline, { extraMonthly = 0, lumpSum = 0 } = {}, now = new Date()) {
   const lump = Math.max(0, Math.min(lumpSum, baseline.currentBalance));
   const payoff = amortizeLoan(Math.max(0, baseline.currentBalance - lump), baseline.monthlyRate, baseline.payment + Math.max(0, extraMonthly));
-  const comparable = !baseline.horizonExceeded && !payoff.horizonExceeded;
+  const comparable = !baseline.neverPaysOff && !payoff.neverPaysOff && !baseline.horizonExceeded && !payoff.horizonExceeded;
   return {
-    months: payoff.months, payoffDate: addMonthsTo(now, payoff.months), interest: payoff.interest,
+    months: payoff.months, lump, comparable, payoffDate: payoff.months ? addMonthsTo(baseline.anchor,baseline.nextIndex+payoff.months-1) : now, interest: payoff.interest,
     interestSaved: comparable ? Math.max(0, baseline.interestRemaining - payoff.interest) : 0,
     monthsSaved: comparable ? Math.max(0, baseline.monthsRemaining - payoff.months) : 0,
     neverPaysOff: payoff.neverPaysOff, horizonExceeded: payoff.horizonExceeded,
@@ -289,14 +348,21 @@ export function payoffScenario(baseline, { extraMonthly = 0, lumpSum = 0 } = {},
 }
 export function debtPortfolio(loans, now = new Date()) {
   let totalBalance = 0, totalInterest = 0, monthlyTotal = 0, latest = null, anyNever = false, anyHorizon = false;
+  const seen=new Set(), ids=new Set();
+  let incomplete=false, loanCount=0;
   for (const loan of loans) {
     const result = loanResult(loan, now);
+    if (result.review || (loan.connectedAccountId && seen.has(loan.connectedAccountId)) || ids.has(loan.id)) { incomplete=true; continue; }
+    ids.add(loan.id);
+    if (loan.connectedAccountId) seen.add(loan.connectedAccountId);
+    if (result.isPaidOff) continue;
+    loanCount++;
     totalBalance += result.currentBalance; totalInterest += result.interestRemaining; monthlyTotal += result.payment;
     if (result.neverPaysOff) anyNever = true;
     else if (result.horizonExceeded) anyHorizon = true;
     else if (!result.isPaidOff && (!latest || result.payoffDate > latest)) latest = result.payoffDate;
   }
-  return { totalBalance, totalInterest, monthlyTotal, loanCount: loans.length, debtFreeDate: anyNever || anyHorizon ? null : latest, anyNeverPaysOff: anyNever, anyHorizonExceeded: anyHorizon };
+  return { totalBalance, totalInterest, monthlyTotal, loanCount, incomplete, debtFreeDate: incomplete || anyNever || anyHorizon ? null : latest, anyNeverPaysOff: anyNever, anyHorizonExceeded: anyHorizon };
 }
 
 // ── Ownership split ────────────────────────────────────────────────

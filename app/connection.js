@@ -1,6 +1,6 @@
-import { MAX_HISTORY } from '../preview/conversation.js?v=d83be49fca';
-import { createIdleGuard } from './idle.js?v=d83be49fca';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=d83be49fca';
+import { MAX_HISTORY } from '../preview/conversation.js?v=06c7b69878';
+import { createIdleGuard } from './idle.js?v=06c7b69878';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=06c7b69878';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -270,6 +270,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
           // before, so a partial total is never shown as the whole picture.
           const items = await Promise.all(listed.items.slice(0, 10).map(async item => ({ item, response: await request('/get_balances', { method: 'POST', context, body: { item_id: item.item_id } }) })));
           normalized.bankAccounts = normalizeBankAccounts(items);
+          normalized.bankReadAt = Date.now();
         } catch (error) {
           if (error.code === 'SESSION_CHANGED') throw error;
           normalized.bankAccounts = []; normalized.banksUnavailable = { code: error.code || 'REQUEST_FAILED' };

@@ -60,6 +60,7 @@
     "annualInterestRate": 4.99,
     "createdAt": 814753729.951693,
     "currentBalanceOverride": 30500,
+    "balanceDay": 20261026,
     "id": "7832F4CD-A0BB-4643-A94A-57BB9D03850D",
     "kind": "student",
     "monthlyPayment": 0,
@@ -75,7 +76,7 @@
    "lumpSaved": 766.3333619993882,
    "months": 81,
    "never": false,
-   "paid": 15661.46384800311,
+   "paid": 0,
    "payment": 445.26989914759196
   },
   {
