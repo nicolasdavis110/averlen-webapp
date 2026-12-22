@@ -123,3 +123,19 @@ test('unconfirmed subscription receipts leave the existing plan and totals intac
     connection.dispose();
   }
 });
+
+test('permanent deletion removes only the confirmed row, including repeat provider purge receipts', async () => {
+  for (const bank of [true,false]) {
+    const data=fixture(), [row]=data.payload.changes.transactions;
+    Object.assign(row,{version:9,is_deleted:true,...(bank?{plaid_id:'fixture',plaid_item_id:'bank'}:{})});
+    const edit=await change('transactions',row,null,true);
+    const receipt={id:row.id,op:'delete',purged:true,...(bank?{provider_purge_confirmed:true}:{version:10})};
+    const {connection,snapshot}=await session(data,{accepted:[receipt],rejected:[],provider_purge_protocol:bank?2:null});
+    assert.equal(snapshot.settings.transactions.length,1);
+    const before=snapshot.transactions;
+    await connection.saveSettings(snapshot,{changes:{transactions:[edit]}});
+    assert.equal(snapshot.settings.transactions.length,0);
+    assert.equal(snapshot.transactions,before);
+    connection.dispose();
+  }
+});

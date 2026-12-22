@@ -29,13 +29,22 @@ async function check(browser, width) {
           amount:i===2?25:20, date:'2026-'+month+'-01T18:00:00Z'
         }));
         changes.transactions.push({ ...changes.transactions[0], id:'deleted', version:9, is_deleted:true, deleted_date:'2026-11-04', source:'manual' });
+        changes.transactions.push({ ...changes.transactions.at(-1), id:'purge', version:10 });
         data.askConsent = () => ({ status: 200, body: {
           agreed: true, household_ready: true, available: true, saved_on: true, revision: 'revision',
           notice_version: ASK_NOTICE_VERSION, household_id: data.profile.household.id,
         }});
         data.ask = () => ({ status: 200, body: { answer: 'Synthetic reply', details: ['Synthetic detail'], context: 'test-ctx', outcome: 'answered' } });
         let server = fakeServer(data);
+        window.pulls = 0;
         window.fetch = async (url, options) => {
+          if (url.includes('/api/sync/pull')) window.pulls++;
+          if (window.holdSave && (url.endsWith('/api/sync/push') || options.method === 'PATCH')) {
+            window.holdSave = false;
+            const ok = await new Promise(done => { window.finishSave = done; });
+            delete window.finishSave;
+            if (!ok) return Response.json({ accepted:[], rejected:[{reason:'stale_version'}] });
+          }
           if (options.method === 'PATCH') {
             Object.assign(data.profile.user, JSON.parse(options.body));
             return Response.json(data.profile);
@@ -47,7 +56,7 @@ async function check(browser, width) {
                 const existing = changes[table] || [];
                 changes[table] = existing.filter(r => r.id !== edit.id);
                 if (edit.data) changes[table].push({ ...edit.data, household_id:data.profile.household.id, version:edit.base_version+1 });
-                accepted.push({ id:edit.id, op:edit.op });
+                accepted.push({ id:edit.id, op:edit.op, version:edit.base_version+1, purged:edit.purge });
               }
             }
             return Response.json({ accepted, rejected:[] });
@@ -125,8 +134,12 @@ async function check(browser, width) {
   }
   const openSetting = key => page.click('[data-setting=' + key + ']');
   const save = async () => {
+    const top = await page.evaluate(() => scrollY);
     await page.click('#settings-editor .primary');
     await page.waitForSelector('#detail', { state:'hidden' });
+    await page.waitForSelector('.save-notice[data-state=saved]');
+    assert.equal(await page.evaluate(() => window.pulls), 1);
+    assert.equal(await page.evaluate(() => scrollY), top);
   };
   for (const theme of ['dark','light']) {
     if (theme === 'light') await page.click('.settings-row[data-theme-action]');
@@ -138,13 +151,39 @@ async function check(browser, width) {
     if (process.env.QA_SCREENSHOTS) await page.screenshot({ path:path.join(process.env.QA_SCREENSHOTS, 'av-settings-' + width + theme + '.png'), fullPage:true });
   }
   await page.click('.settings-row[data-theme-action]');
+  const hold = async selector => {
+    await page.evaluate(() => { window.holdSave = true; });
+    await page.click(selector);
+    await page.waitForFunction(() => !!window.finishSave);
+    await page.waitForSelector('.save-notice[data-state=saving]');
+    assert.ok(await page.isEnabled('#close-dialog'));
+    assert.equal(await page.innerText(selector), 'Saving…');
+    if (process.env.QA_SCREENSHOTS) await page.screenshot({path:path.join(process.env.QA_SCREENSHOTS, 'saving-'+width+'-'+(selector.includes('loan')?'loan':'settings')+'.png')});
+  };
+  const finish = async ok => {
+    await page.evaluate(ok => window.finishSave(ok), ok);
+    if (ok) await page.waitForSelector('.save-notice[data-state=saved]');
+    else await page.waitForSelector('#settings-editor .form-error:not(:empty)');
+  };
+  await startConversation();
   await openSetting('profile');
   await page.fill('#settings-editor input', 'Test Person');
-  await save();
+  await hold('#settings-editor .primary');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('body > .save-notice');
+  assert.ok(await page.isDisabled('[data-setting=categories]'));
+  await finish(true);
+  assert.equal(await page.locator('dialog[open]').count(),0);
   assert.match(await page.textContent('.profile-card'), /Test Person/);
   await openSetting('categories');
   await page.click('#new-setting');
   await page.fill('input[name=name]', 'Books');
+  await hold('#settings-editor .primary');
+  if (process.env.SLOW_SAVE_MS) await page.waitForTimeout(Number(process.env.SLOW_SAVE_MS));
+  await finish(false);
+  assert.equal(await page.inputValue('input[name=name]'), 'Books');
+  assert.ok(await page.isEnabled('#settings-editor .primary'));
+  assert.equal(await page.locator('.save-notice[data-state=saved]').count(),0);
   await save();
   for (const key of ['merchant_rules','transaction_rules']) {
     await openSetting(key);
@@ -176,10 +215,12 @@ async function check(browser, width) {
   await page.locator('.setting-item').first().click();
   await save();
   await openSetting('deleted');
-  await page.click('.setting-item');
+  await page.locator('.setting-item').first().click();
   await page.click('#purge-setting');
   assert.match(await page.textContent('#dialog-title'), /Delete forever/);
-  await page.click('#close-dialog');
+  await page.click('#settings-editor .danger');
+  await page.waitForSelector('body > .save-notice[data-state=saved]');
+  assert.match(await page.innerText('.save-notice'), /permanently deleted/);
   await openSetting('deleted');
   await page.click('.setting-item');
   await save();
@@ -189,8 +230,41 @@ async function check(browser, width) {
   await page.click('[data-action=delete-account]');
   await page.waitForSelector('#confirm-delete');
   await page.click('#close-dialog');
-  await startConversation();
+  assert.ok(await page.evaluate(() => window.hasConversation() && window.hasScope()));
+  await page.click('#ask-open');
+  assert.equal(await page.inputValue('#ask-input'), 'Draft question');
+  await page.click('#close-dialog');
+
+  await page.evaluate(() => { location.hash = 'wealth'; });
+  await page.click('[data-action=debt]');
+  await page.click('[data-add-loan]');
+  for (const [key,value] of Object.entries({title:'Test loan',principal:12000,rate:5,term:36})) {
+    await page.fill('#debt-edit [name='+key+']', String(value));
+  }
+  await page.check('#debt-edit input[required][type=checkbox]');
+  await page.click('#debt-edit .primary');
+  await page.selectOption('[data-loan] select[name=mode]', 'monthly');
+  await page.fill('[data-loan] input[name=extra]', '25');
+  await hold('[data-loan] .primary');
+  assert.ok(await page.isDisabled('[data-edit-loan]') && await page.isDisabled('[data-add-loan]'));
+  await page.click('#close-dialog');
+  await page.waitForSelector('body > .save-notice');
+  await finish(true);
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  await page.click('[data-action=debt]');
+  assert.equal(await page.inputValue('[data-loan] input[name=extra]'), '25');
+  await page.click('#close-dialog');
+  assert.equal(await page.evaluate(() => window.pulls), 1);
+  await page.evaluate(() => { location.hash = 'settings'; });
+  await openSetting('profile');
+  await page.fill('#settings-editor input', 'Late name');
+  await hold('#settings-editor .primary');
+  await page.click('#close-dialog');
   await page.click('[data-action=logout]');
+  await page.waitForSelector('#live-email');
+  await page.evaluate(() => window.finishSave(true));
+  await page.waitForFunction(() => !window.finishSave);
+  assert.equal(await page.locator('.save-notice').count(), 0);
   await checkCleared();
   await login();
   await startConversation();

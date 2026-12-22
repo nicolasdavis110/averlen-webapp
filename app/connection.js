@@ -1,7 +1,7 @@
-import { mergeLoanEdits } from '../preview/planning.js?v=431f547441';
-import { MAX_HISTORY } from '../preview/conversation.js?v=431f547441';
-import { createIdleGuard } from './idle.js?v=431f547441';
-import { normalizeSnapshot, normalizeBankAccounts, recurringChoices } from './data.js?v=431f547441';
+import { mergeLoanEdits } from '../preview/planning.js?v=d9c38db5a6';
+import { MAX_HISTORY } from '../preview/conversation.js?v=d9c38db5a6';
+import { createIdleGuard } from './idle.js?v=d9c38db5a6';
+import { normalizeSnapshot, normalizeBankAccounts, applyConfirmedChanges } from './data.js?v=d9c38db5a6';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -411,15 +411,25 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
     provider() { return auth.provider(auth.currentUser()); },
     async saveSettings(expected, { name, changes }) {
       const context = capture();
-      if (!snapshot || snapshot !== expected || busy) throw new ConnectionError('SESSION_CHANGED');
+      if (busy) throw new ConnectionError('REQUEST_BUSY');
+      if (!snapshot || snapshot !== expected) throw new ConnectionError('SESSION_CHANGED');
       if (changes && !snapshot.billing.hasAccess) throw new ConnectionError('PLAN_REQUIRED');
       if (changes && snapshot.recordsUnavailable) throw new ConnectionError('RECORDS_UNAVAILABLE');
       busy = true;
       try {
         const device = await deviceId(context.user.uid);
         const profile = await request('/api/auth/me', { context });
-        if (profile.user?.id !== expected.profile.user.id || profile.household?.id !== expected.householdId) {
-          throw new ConnectionError('HOUSEHOLD_CHANGED');
+        // A different membership can change record visibility. Do not keep the
+        // old dashboard or apply its edits across that boundary.
+        const prior = expected.profile;
+        if (profile.user?.id !== prior.user.id || profile.household?.id !== expected.householdId ||
+            profile.household.is_owner !== prior.household.is_owner || !Array.isArray(profile.members) ||
+            profile.members.length !== prior.members.length || prior.members.some(member =>
+              !profile.members.some(other => other.id === member.id && other.joined_at === member.joined_at))) {
+          const error = new ConnectionError('HOUSEHOLD_CHANGED');
+          snapshot = null;
+          onState({ phase:'error', error });
+          throw error;
         }
         if (name) {
           const result = await request('/api/auth/me', { context, method: 'PATCH', body: { display_name: name } });
@@ -427,7 +437,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
           profile.user.display_name = name;
           const member = profile.members.find(row => row.id === profile.user.id);
           if (member) member.display_name = name;
-          snapshot = { ...expected, profile };
+          expected.profile = profile;
         } else {
           const sent = Object.values(changes).flat();
           const providerPurge = sent.some(item => item.purge_protocol === 2);
@@ -445,8 +455,10 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
             if (merged) {
               assertCurrent(context);
               const update={...edit,base_version:Number(server.version),data:{...edit.data,pref_value:{v:merged}}};
+              changes = { user_preferences: [update] };
+              sent[0] = update;
               result=await request('/api/sync/push',{context,method:'POST',body:{device_id:device,
-                expected_household_id:expected.householdId,changes:{user_preferences:[update]}}});
+                expected_household_id:expected.householdId,changes}});
             }
           }
           if (!Array.isArray(result.rejected) || result.rejected.length || !Array.isArray(result.accepted) || result.accepted.length !== sent.length ||
@@ -454,31 +466,17 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
                 (!providerPurge || (result.provider_purge_protocol === 2 && ack.provider_purge_confirmed === true))))) {
             throw new ConnectionError('SAVE_CONFLICT');
           }
-          // A plan review writes one new choice and retires prior choices.
-          // The receipts supply the versions needed for the next edit. Keep the
-          // current screen and avoid downloading every transaction on each click.
-          if (changes.recurring_overrides?.length === sent.length && sent.length) {
-            const versions = new Map(result.accepted.map(({ id, version }) =>
-              [id, typeof version === 'string' && /^\d+$/.test(version) ? Number(version) : version]));
-            if (versions.size !== sent.length || !sent.every(item =>
-                Number.isSafeInteger(versions.get(item.id)) && versions.get(item.id) > item.base_version)) {
-              throw new ConnectionError('SAVE_UNCONFIRMED');
-            }
-            const overrides = expected.settings.recurring_overrides.filter(row => !versions.has(row.id));
-            for (const item of sent) {
-              if (item.op === 'upsert') overrides.push({ ...item.data, household_id: expected.householdId, version: versions.get(item.id) });
-            }
-            const recurring = recurringChoices(overrides);
-            expected.settings.recurring_overrides = overrides;
-            expected.plans.recurring = recurring;
-            return;
+          // A completed purge of an already-absent row can have no version.
+          // All editable records need a new version for the next guarded write.
+          const versions = new Map(result.accepted.map(({ id, version }) =>
+            [id, typeof version === 'string' && /^\d+$/.test(version) ? Number(version) : version]));
+          if (!sent.length || versions.size !== sent.length || !sent.every(item => item.purge ||
+              (Number.isSafeInteger(versions.get(item.id)) && versions.get(item.id) > item.base_version))) {
+            throw new ConnectionError('SAVE_UNCONFIRMED');
           }
-          // Pull server versions again without initiating any new bank balance reads.
-          const payload = await request('/api/sync/pull?device_id=' + encodeURIComponent(device), { context });
-          const updated = normalizeSnapshot(profile, { household_id: expected.householdId }, payload);
-          snapshot = { ...expected, ...updated, billing: expected.billing, bankAccounts: expected.bankAccounts, banksUnavailable: expected.banksUnavailable };
+          assertCurrent(context);
+          applyConfirmedChanges(expected, changes, versions);
         }
-        onState({ phase: 'ready', data: snapshot });
       } finally { busy = false; }
     },
     async exportData(password = '') {
