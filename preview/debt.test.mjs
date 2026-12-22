@@ -48,3 +48,16 @@ test('non-amortizing and horizon plans have no invented savings',()=>{
     assert.equal(s.comparable,false); assert.ok(s.months>0 && s.months<1200);
   }
 });
+
+
+import {mergeLoanEdits} from './planning.js';
+test('household loan conflicts merge disjoint edits and stop a same-ID edit or deletion',()=>{
+  const other={...loan,id:'12345678-1234-4567-8890-123456789abd',name:'Boat'};
+  const local={...loan,monthlyPayment:600}, remote={...other,monthlyPayment:250};
+  assert.deepEqual(mergeLoanEdits([loan,other],[local,other],[loan,remote]),[local,remote]);
+  assert.equal(mergeLoanEdits([loan],[local],[]),null);
+  assert.equal(mergeLoanEdits([loan],[],[local]),null);
+  assert.equal(mergeLoanEdits([loan],[local],[{...loan,name:'new'}]),null);
+  assert.equal(mergeLoanEdits([loan],[local],[loan,loan]),null);
+  assert.deepEqual(mergeLoanEdits([loan,other],[loan],[local,other]),[local]);
+});

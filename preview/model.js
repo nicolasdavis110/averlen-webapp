@@ -1,4 +1,4 @@
-import { transactions as specs } from './demo.js?v=06c7b69878';
+import { transactions as specs } from './demo.js?v=a553360b39';
 
 // This preview is intentionally isolated from authentication, storage, and APIs.
 export const categories = [
@@ -167,7 +167,16 @@ export function attentionStory(rows, month, today = new Date()) {
 export function pace(rows, month, today = new Date()) {
   const isCurrent = month === localDateKey(today).slice(0, 7), length = daysIn(month);
   const day = isCurrent ? today.getDate() : length;
-  const dailyFor = target => { const out = Array(daysIn(target)).fill(0); eligible(rows).filter(tx => tx.date.slice(0, 7) === target).forEach(tx => { out[Number(tx.date.slice(8)) - 1] += spendingChange(tx); }); return out; };
+  const dailyFor = target => {
+    const out = Array(daysIn(target)).fill(0), net = new Map();
+    const monthRows = eligible(rows).filter(tx => tx.date.slice(0, 7) === target);
+    for (const tx of monthRows.sort((a,b) => a.date.localeCompare(b.date))) {
+      const before = net.get(tx.category) || 0, after = before + spendingChange(tx);
+      net.set(tx.category, after);
+      out[Number(tx.date.slice(8)) - 1] += Math.max(0, after) - Math.max(0, before);
+    }
+    return out;
+  };
   let running = 0;
   const current = dailyFor(month).slice(0, day).map(cents => running += cents);
   const result = { length, day, current, spent: running, typical: null, typicalToday: null, projected: null };

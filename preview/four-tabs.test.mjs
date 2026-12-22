@@ -62,3 +62,11 @@ test('Trends distinguishes missing records from income-only months and rounds th
   assert.equal(comparison.drivers[0].delta,999);
   assert.deepEqual(monthlySeries(data,'2026-12',today).bars.map(item=>item.hasData),[true,false,true,true]);
 });
+
+import {pace as spendingPace} from './model.js';
+test('pace floors each category daily, including history, and reconciles refunds',()=>{
+  const rows=Array.from({length:12},(_,i)=>({date:'2026-'+String(i+1).padStart(2,'0')+'-01',category:'groceries',cents:100000}));
+  for (const m of ['11','12']) rows.push({date:'2026-'+m+'-02',income:true,category:'flight',cents:42000});
+  const p=spendingPace(rows.reverse(),'2026-12',new Date(2026,11,22));
+  assert.deepEqual([p.spent,p.typicalToday,p.projected],[100000,100000,100000]);
+});
