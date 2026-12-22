@@ -45,7 +45,7 @@ function belongs(row, householdId) {
   if (!row || typeof row.id !== 'string' || row.household_id !== householdId) throw new DataError('HOUSEHOLD_CHANGED');
   return true;
 }
-export function recurringChoices(overrides) {
+function recurringChoices(overrides) {
   // The iPhone's subscription choices ("not a subscription" / "add as one"),
   // applied in server version order as SyncManager.applyRemoteRecurringOverrides does.
   const manualRecurring = new Set(), dismissedRecurring = new Set();
@@ -59,18 +59,23 @@ export function recurringChoices(overrides) {
   return { manual: [...manualRecurring], dismissed: [...dismissedRecurring] };
 }
 
+const uncategorizedCategory = () => ({ id: 'uncategorized', name: 'Uncategorized', color: '#6C6E73', icon: 'bag' });
+function categoryViews(categoryRows, householdId) {
+  return categoryRows.filter(row => belongs(row, householdId) && !flag(row.is_deleted)).map(row => ({
+    id: row.id, name: text(row.name) || 'Unnamed category',
+    color: /^[\da-f]{6}$/i.test(text(row.color_hex).replace('#', '')) ? `#${row.color_hex.replace('#', '')}` : '#6C6E73',
+    icon: text(row.icon) || 'bag', excluded: flag(row.is_excluded), income: row.default_slug === 'income', slug: text(row.default_slug),
+    transfer: row.default_slug === 'internal_transfers', order: Number(row.sort_order) || 0,
+  })).sort((a, b) => a.order - b.order);
+}
+
 export function normalizeSnapshot(profile, billing, payload) {
   const householdId = profile?.household?.id;
   if (!householdId || !profile.user?.id || !Array.isArray(profile.members) || billing?.household_id !== householdId || payload?.household_id !== householdId) throw new DataError('HOUSEHOLD_CHANGED');
   const changes = payload.changes;
   if (!changes) throw new DataError('INVALID_SYNC_RESPONSE');
   const categoryRows = rows(changes.categories);
-  const categories = categoryRows.filter(row => belongs(row, householdId) && !flag(row.is_deleted)).map(row => ({
-    id: row.id, name: text(row.name) || 'Unnamed category',
-    color: /^[\da-f]{6}$/i.test(text(row.color_hex).replace('#', '')) ? `#${row.color_hex.replace('#', '')}` : '#6C6E73',
-    icon: text(row.icon) || 'bag', excluded: flag(row.is_excluded), income: row.default_slug === 'income', slug: text(row.default_slug),
-    transfer: row.default_slug === 'internal_transfers', order: Number(row.sort_order) || 0,
-  })).sort((a, b) => a.order - b.order);
+  const categories = categoryViews(categoryRows, householdId);
   const categoryMap = new Map(categories.map(row => [row.id, row]));
   const preferences = new Map();
   for (const row of rows(changes.user_preferences || [])) {
@@ -138,7 +143,7 @@ export function normalizeSnapshot(profile, billing, payload) {
     catch { skippedTransactions++; }
   }
   settings.transactions.sort((a, b) => Date.parse(b.deleted_date) - Date.parse(a.deleted_date));
-  if (needsUncategorized) categories.push({ id: 'uncategorized', name: 'Uncategorized', color: '#6C6E73', icon: 'bag' });
+  if (needsUncategorized) categories.push(uncategorizedCategory());
   const accounts = rows(changes.manual_accounts).filter(row => belongs(row, householdId) && !flag(row.is_deleted)).map(row => ({
     id: row.id, name: text(row.name) || 'Manual account', cents: flag(row.is_asset) ? cents(row.balance) : Math.abs(cents(row.balance)),
     asset: flag(row.is_asset), manual: true, type: flag(row.is_asset) ? 'Other Assets' : 'Other Liabilities',
@@ -167,6 +172,64 @@ export function normalizeSnapshot(profile, billing, payload) {
     },
     bankAccounts: [], banksUnavailable: null,
   };
+}
+
+// Apply only acknowledged edits. Keep the session object stable so a save
+// cannot reset the dashboard, an open conversation, or the bank read time.
+export function applyConfirmedChanges(snapshot, changes, versions) {
+  const settings = { ...snapshot.settings };
+  const plans = { ...snapshot.plans };
+  let { transactions, categories } = snapshot;
+  for (const [table, edits] of Object.entries(changes)) {
+    if (!edits.length) continue;
+    const byId = new Map(edits.map(edit => [edit.id, edit]));
+    const previous = settings[table];
+    settings[table] = previous.filter(row => !byId.has(row.id));
+    for (const edit of edits) {
+      const version = versions.get(edit.id);
+      if (table === 'transactions') {
+        // The only web transaction writes are purge and restore. The deleted
+        // record already has a validated display row, including its signed amount.
+        if (edit.op === 'upsert') {
+          const { uncategorized, ...restored } = previous.find(row => row.id === edit.id).display;
+          transactions = [...transactions, restored].sort((a,b) => b.date.localeCompare(a.date));
+          if (uncategorized && !categories.some(c => c.id === 'uncategorized')) {
+            categories = [...categories, uncategorizedCategory()];
+          }
+        }
+      } else if (edit.op === 'upsert') {
+        settings[table].push({ ...edit.data, id: edit.id, household_id: snapshot.householdId, version, is_deleted: false });
+      } else if (table === 'merchant_rules') {
+        // Re-adding a deterministic merchant key needs the deletion version.
+        const prior = previous.find(row => row.id === edit.id);
+        settings[table].push({ ...prior, version, is_deleted: true });
+      }
+    }
+  }
+  if (changes.categories) {
+    categories = categoryViews(settings.categories, snapshot.householdId);
+    if (snapshot.categories.some(c => c.id === 'uncategorized')) categories.push(uncategorizedCategory());
+  }
+  if (changes.recurring_overrides) plans.recurring = recurringChoices(settings.recurring_overrides);
+  if (changes.user_preferences) {
+    const prefs = { ...settings.preferences };
+    for (const { data } of changes.user_preferences) prefs[data.pref_key] = data.pref_value.v;
+    settings.preferences = prefs;
+    plans.loans = prefs.candor_debt_loans ?? null;
+    const keys = new Set(changes.user_preferences.map(edit => edit.data.pref_key));
+    if (keys.has('candor_trends_excluded_ids') || keys.has('candor_include_investments')) {
+      const hidden = new Set((prefs.candor_trends_excluded_ids || []).map(id => id.toLowerCase()));
+      const investments = new Set(categories.filter(c => c.slug === 'investments' && !c.excluded).map(c => c.id));
+      function updateFlags(row) {
+        const trendExcluded = hidden.has(row.id.toLowerCase());
+        const excluded = investments.has(row.category) ? prefs.candor_include_investments !== true : row.excluded;
+        return trendExcluded === row.trendExcluded && excluded === row.excluded ? row : { ...row, trendExcluded, excluded };
+      }
+      transactions = transactions.map(updateFlags);
+      settings.transactions = settings.transactions.map(row => ({ ...row, display: updateFlags(row.display) }));
+    }
+  }
+  Object.assign(snapshot, { settings, plans, transactions, categories });
 }
 
 // Balances from /get_balances (Plaid accounts/get, cached, no extra charge).

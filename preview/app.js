@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=431f547441';
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=431f547441';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=431f547441';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=431f547441';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=431f547441';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=431f547441';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=431f547441';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=d9c38db5a6';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=d9c38db5a6';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=d9c38db5a6';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=d9c38db5a6';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=d9c38db5a6';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=d9c38db5a6';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=d9c38db5a6';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=431f547441';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=d9c38db5a6';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -315,38 +315,139 @@ function subscriptionsCard() {
 function canEditPlan() {
   return !isLivePage || (state.liveData?.billing?.hasAccess && !state.liveData.recordsUnavailable);
 }
-// Keep feedback visible if the list is closed while a review is saving.
-const planNotice = document.createElement('div');
-planNotice.className = 'plan-notice';
-let planNoticeTimer;
-const savingPlan = () => planNotice.dataset.state === 'saving';
-function clearPlanNotice() {
-  clearTimeout(planNoticeTimer);
-  planNotice.remove();
-  planNotice.replaceChildren();
-  delete planNotice.dataset.state;
+// A save belongs to the signed-in session, not to the lifetime of its dialog.
+// Keep Close and Escape available, and move feedback with the current view.
+const saveNotice = document.createElement('div');
+saveNotice.className = 'save-notice';
+let saveNoticeTimer;
+const savingChanges = () => saveNotice.dataset.state === 'saving';
+function clearSaveNotice() {
+  clearTimeout(saveNoticeTimer);
+  saveNotice.remove();
+  saveNotice.replaceChildren();
+  delete saveNotice.dataset.state;
+  updateSaveControls();
 }
-function placePlanNotice() {
-  if (!planNotice.dataset.state) return;
-  if (dialog.open) document.querySelector('#dialog-body').before(planNotice);
-  else document.body.append(planNotice);
+function placeSaveNotice() {
+  if (!saveNotice.dataset.state) return;
+  const parent = dialog.open ? dialog : document.body;
+  if (saveNotice.parentElement !== parent) parent.insertBefore(saveNotice, dialog.open ? dialog.querySelector('#dialog-body') : null);
 }
-function planFeedback(status, message) {
-  clearTimeout(planNoticeTimer);
-  planNotice.dataset.state = status;
-  planNotice.setAttribute('role', status === 'error' ? 'alert' : 'status');
-  placePlanNotice();
-  planNotice.innerHTML = (savingPlan() ? '<span class="spinner" aria-hidden="true"></span>' :
+function saveFeedback(status, message) {
+  clearTimeout(saveNoticeTimer);
+  saveNotice.dataset.state = status;
+  updateSaveControls();
+  saveNotice.setAttribute('role', status === 'error' ? 'alert' : 'status');
+  placeSaveNotice();
+  saveNotice.innerHTML = (savingChanges() ? '<span class="spinner" aria-hidden="true"></span>' :
     status === 'saved' ? icon('check') : '') + `<span>${esc(message)}</span>`;
-  if (status === 'saved') planNoticeTimer = setTimeout(clearPlanNotice, 5000);
+  if (status === 'saved') saveNoticeTimer = setTimeout(clearSaveNotice, 5000);
   if (status === 'error') {
     const dismiss = document.createElement('button');
     dismiss.className = 'text-button';
     dismiss.textContent = 'Dismiss';
-    dismiss.onclick = clearPlanNotice;
-    planNotice.append(dismiss);
+    dismiss.onclick = clearSaveNotice;
+    saveNotice.append(dismiss);
   }
 }
+// Only one versioned write can be in flight. Prevent a second editor from
+// starting with stale values, including other loans in the same dialog.
+function updateSaveControls() {
+  if (!savingChanges()) {
+    for (const button of document.querySelectorAll('[data-wait-for-save]')) {
+      button.disabled = false;
+      delete button.dataset.waitForSave;
+    }
+    return;
+  }
+  const selectors = ['[data-plan-edit]', '[data-plan-tx]', '[data-setting]', '[data-edit-loan]', '[data-add-loan]',
+    '[data-action="debt"]', '[data-action="retirement"]', '[data-action="income-edit"]',
+    '[data-remove-member]', '[data-action="delete-account"]'];
+  for (const button of document.querySelectorAll(selectors.join(','))) {
+    if (!button.disabled) { button.disabled = true; button.dataset.waitForSave = ''; }
+  }
+}
+
+function showButtonProgress(button, message) {
+  const label = button.textContent;
+  button.setAttribute('aria-busy', 'true');
+  button.textContent = message;
+  return () => {
+    button.removeAttribute('aria-busy');
+    button.textContent = label;
+  };
+}
+
+async function saveEditor(form, live, prepare, message, applySample) {
+  if (savingChanges() || !dialog.open || !form.isConnected || live !== state.liveData) return false;
+  const error = form.querySelector('[role=alert]');
+  error.textContent = '';
+  const active = () => dialog.open && form.isConnected;
+  const controls = [...dialog.querySelectorAll('#dialog-body :is(button, input, select, textarea):enabled')];
+  const submit = form.querySelector('button.primary, button.danger:not([type=button])');
+  const deleting = submit.textContent === 'Delete forever';
+  controls.forEach(control => control.disabled = true);
+  const finish = showButtonProgress(submit, deleting ? 'Deleting…' : 'Saving…');
+  saveFeedback('saving', deleting ? 'Deleting transaction…' : 'Saving changes…');
+  try {
+    const request = await prepare();
+    if (live !== state.liveData) return false;
+    if (typeof request === 'string') {
+      if (active()) { clearSaveNotice(); error.textContent = request; }
+      else saveFeedback('error', request);
+      return false;
+    }
+    if (live) await liveConnection.saveSettings(live, request);
+    else applySample(request);
+  } catch (err) {
+    if (live !== state.liveData) return false;
+    const problem = err.code === 'SAVE_CONFLICT'
+      ? 'Some changes weren’t accepted. Reload records to review the latest version.'
+      : err.code === 'REQUEST_BUSY' ? liveMessage(err)
+      : 'Couldn’t confirm your changes. Reload to check what was saved.';
+    if (active()) {
+      clearSaveNotice();
+      error.textContent = problem;
+      if (live && !form.querySelector('[data-action="reload-live"]')) {
+        error.insertAdjacentHTML('afterend', '<button type="button" class="button" data-action="reload-live">Reload records</button>');
+      }
+      error.scrollIntoView({ block: 'nearest' });
+    } else saveFeedback('error', problem);
+    return false;
+  } finally {
+    finish();
+    controls.forEach(control => control.disabled = false);
+  }
+  if (live !== state.liveData) return false;
+  saveFeedback('saved', message);
+  return true;
+}
+
+// Reuse the current view and scroll position. A session reset would discard
+// the question history, draft, filters and charts for an unrelated edit.
+function refreshEditedRecords(live, section) {
+  if (section === 'profile') {
+    const name = live.profile.user.display_name;
+    document.querySelector('.profile strong').textContent = name;
+    document.querySelector('.profile .avatar').textContent = initialsFor(name);
+    if (state.route === 'settings') settings();
+    if (state.route === 'account') account();
+    return;
+  }
+  if (!['categories','expenses','trends','deleted'].includes(section)) return;
+  categories.splice(0, categories.length, ...live.categories);
+  rows.length = 0;
+  for (const row of live.transactions) rows.push(row);
+  if (section === 'deleted') {
+    months.length = 0;
+    months.push(...new Set([currentMonth, ...rows.map(row => row.date.slice(0, 7))]));
+    months.sort().reverse();
+    updateMonths();
+  }
+  subscriptionsCache.key = comingUpCache.key = '';
+  if (['home','trends','activity','wealth'].includes(state.route)) render();
+}
+
 function showSubscriptions() {
   const { items, active, total, changes } = subscriptionReport();
   function section(title, plans) {
@@ -355,7 +456,7 @@ function showSubscriptions() {
       <div><strong>${esc(p.merchantName)}</strong><strong>${planMoney(p.amount)}</strong></div>
       <small>${p.cycle.label} · ${planMoney(monthlyEquivalent(p))}/mo · ${p.reason}</small>
       <small>Last ${planDate(p.lastAt)} · Expected ${planDate(p.nextAt)}</small>
-      <div>${canEditPlan() ? `<button class="text-button" data-plan-edit="${esc(p.id)}" ${savingPlan() ? 'disabled' : ''}>${p.status === 'active' ? 'Edit plan' : 'Review'}</button>` : ''}
+      <div>${canEditPlan() ? `<button class="text-button" data-plan-edit="${esc(p.id)}">${p.status === 'active' ? 'Edit plan' : 'Review'}</button>` : ''}
       <button class="text-button" data-subscription="${esc(p.id)}">View charges (${p.ids.length})</button></div></div>`).join('')}`;
   }
   openDialog('Subscriptions', `<div class="subscriptions-summary"><div><strong>${active.length} active</strong><small>${planMoney(total * 12)}/year estimated</small></div><strong>${planMoney(total)}/mo</strong></div>
@@ -369,11 +470,11 @@ function trackButton(tx) {
   if (!canEditPlan() || tx.deleted || tx.excluded || tx.transfer || tx.income || (tx.signedCents ?? tx.cents) <= 0 ||
       tx.date > asOf || !String(tx.merchantName ?? tx.merchant).trim()) return '';
   const tracked = subscriptionReport(currentMonth).items.find(p => p.ids.includes(tx.id));
-  return `<button class="button" data-plan-tx="${esc(tx.id)}" ${savingPlan() ? 'disabled' : ''}>${tracked ? 'Review subscription' : 'Mark as subscription'}</button>`;
+  return `<button class="button" data-plan-tx="${esc(tx.id)}">${tracked ? 'Review subscription' : 'Mark as subscription'}</button>`;
 }
 function editPlan(id, fromTx) {
-  if (savingPlan()) return;
-  clearPlanNotice();
+  if (savingChanges()) return;
+  clearSaveNotice();
   const live = state.liveData;
   const tx = rows.find(row => row.id === id);
   if (!tx || !canEditPlan() || (fromTx && !trackButton(tx))) return;
@@ -401,7 +502,7 @@ function editPlan(id, fromTx) {
   update();
   form.onsubmit = async event => {
     event.preventDefault();
-    if (savingPlan() || !dialog.open || !form.isConnected || live !== state.liveData) return;
+    if (savingChanges() || !dialog.open || !form.isConnected || live !== state.liveData) return;
     const hide = event.submitter?.value === 'hide';
     const ids = new Set(plan.ids.map(value => value.toLowerCase()));
     const previous = live ? (live.settings.recurring_overrides || []).filter(row => !row.is_deleted) :
@@ -413,7 +514,7 @@ function editPlan(id, fromTx) {
     const error = form.querySelector('[role=alert]');
     if (!readChoice(key)) { error.textContent = 'Check this plan and renewal date.'; return; }
     const name = plan.merchantName;
-    planFeedback('saving', `Saving your choice for ${name}…`);
+    saveFeedback('saving', `Saving your choice for ${name}…`);
     if (fromTx) dialog.close();
     else showSubscriptions();
     try {
@@ -429,14 +530,13 @@ function editPlan(id, fromTx) {
       }
     } catch {
       if (state.liveData !== live) return;
-      planFeedback('error', `Couldn’t confirm your choice for ${name}. Reload to check what was saved.`);
-      dialog.querySelectorAll('[data-plan-edit], [data-plan-tx]').forEach(button => button.disabled = false);
+      saveFeedback('error', `Couldn’t confirm your choice for ${name}. Reload to check what was saved.`);
       return;
     }
     subscriptionsCache.key = comingUpCache.key = '';
     const confirmation = hide ? (plan.status === 'possible' ? 'Marked as not a subscription' : 'Tracking stopped') :
       (plan.status === 'overdue' ? 'Confirmed active' : 'Subscription confirmed');
-    planFeedback('saved', `${name} · ${confirmation}`);
+    saveFeedback('saved', `${name} · ${confirmation}`);
     if (state.route === 'home') home();
     if (dialog.open && dialog.querySelector('.subscriptions-summary')) showSubscriptions();
     const track = dialog.querySelector('[data-plan-tx]');
@@ -1207,6 +1307,7 @@ function wealth() {
     main.querySelector('[data-range][aria-pressed="true"]')?.focus({preventScroll:true});
   }));
   attachHistoryScrub();
+  updateSaveControls();
 }
 function showAccount(id) {
   const model = wealthModel(), account = model.entries.find(entry => entry.id === id);
@@ -1577,27 +1678,19 @@ function editIncome() {
       if(planMonth(new Date())!==now) {error.textContent='The month changed. Reopen your plan to review current amounts.';return;}
       const issue=planIssue(p,planMonth(today));
       if (issue || !p.acknowledged) { error.textContent=issue || 'Please acknowledge the estimate.';return; }
-      const close = document.querySelector('#close-dialog');
-      dialog.dataset.busy='true';close.disabled=true;
-      for (const control of form.elements) control.disabled=true;
-      try {
-        if (live) {
-          const old=live.settings.user_preferences.find(row=>row.pref_key===incomeKey);
-          const edit=await change('user_preferences',old,{pref_key:incomeKey,pref_value:{v:p}});
-          if (!form.isConnected || !dialog.open || live!==state.liveData) return;
-          await liveConnection.saveSettings(live,{changes:{user_preferences:[edit]}});
-          if (state.liveData?.householdId!==live.householdId || state.liveData?.profile.user.id!==live.profile.user.id) return;
-        } else state.sampleIncome=structuredClone(p);
-        state.livingMode=true;
-        if (state.route==='wealth') { wealth(); showIncome(); dialog.scrollTop=0; }
-        else if (dialog.open) dialog.close();
-        announce('Retirement income plan saved.');
-      } catch {
-        error.textContent='Unable to confirm the save. Refresh and check your household plan before retrying.';
-      } finally {
-        close.disabled=false; delete dialog.dataset.busy;
-        for (const control of form.elements) control.disabled=false;
+      const saved = await saveEditor(form, live, async () => {
+        if (!live) return;
+        const old = live.settings.user_preferences.find(row => row.pref_key === incomeKey);
+        const edit = await change('user_preferences', old, { pref_key:incomeKey, pref_value:{v:p} });
+        return { changes:{ user_preferences:[edit] } };
+      }, 'Retirement income plan saved.', () => { state.sampleIncome = structuredClone(p); });
+      if (!saved) return;
+      if (dialog.open && form.isConnected) {
+        state.livingMode = true;
+        showIncome();
+        dialog.scrollTop = 0;
       }
+      if (state.route === 'wealth') wealth();
     };
   }
   step(0);
@@ -1633,35 +1726,21 @@ const debtField = (name,label,value='',type='number',attrs='') =>
 const debtLine = (label,value) => `<div class="definition"><span>${label}</span><strong>${value}</strong></div>`;
 
 async function saveLoanEdit(form,live,index,patch) {
-  const close=document.querySelector('#close-dialog'), status=form.querySelector('[role=alert]');
-  if (dialog.dataset.busy==='true') return;
-  const controls=[...form.elements].filter(c=>!c.disabled);
-  close.disabled=true; dialog.dataset.busy='true'; controls.forEach(c=>c.disabled=true);
-  try {
-    if (live) {
-      const raw=live.plans.loans ?? [], key='candor_debt_loans';
-      if (!Array.isArray(raw) || raw.length!==parseLoans(raw).length || index>raw.length) throw Error();
-      const next=raw.slice();
-      next[index]={...next[index],...patch,updatedAt:swiftTime(new Date())};
-      if (parseLoans(next).length!==next.length) throw Error();
-      const rows=live.settings.user_preferences.filter(row=>row.pref_key===key);
-      if (rows.length>1) throw Error();
-      const edit=await change('user_preferences',rows[0],{pref_key:key,pref_value:{v:next}});
-      if (!form.isConnected || !dialog.open || live!==state.liveData) return;
-      await liveConnection.saveSettings(live,{changes:{user_preferences:[edit]}});
-      if (state.liveData?.householdId!==live.householdId || state.liveData?.profile.user.id!==live.profile.user.id) return;
-    } else {
-      state.loans[index]={...state.loans[index],...patch};
-    }
-    if (state.route==='wealth') { wealth(); showDebt(); }
-    announce('Saved to Debt Payoff.');
-  } catch (error) {
-    status.textContent=error?.code==='SAVE_CONFLICT'
-      ? 'Your household loans changed. Your edits are still here. Review the latest version before saving again.'
-      : 'Unable to confirm the save. Refresh and check your household loans before retrying.';
-  } finally {
-    close.disabled=false; delete dialog.dataset.busy; controls.forEach(c=>c.disabled=false);
-  }
+  const saved = await saveEditor(form, live, async () => {
+    if (!live) return;
+    const raw = live.plans.loans ?? [], key = 'candor_debt_loans';
+    if (!Array.isArray(raw) || raw.length !== parseLoans(raw).length || index > raw.length) throw Error();
+    const next = raw.slice();
+    next[index] = { ...next[index], ...patch, updatedAt:swiftTime(new Date()) };
+    if (parseLoans(next).length !== next.length) throw Error();
+    const matches = live.settings.user_preferences.filter(row => row.pref_key === key);
+    if (matches.length > 1) throw Error();
+    const edit = await change('user_preferences', matches[0], { pref_key:key, pref_value:{v:next} });
+    return { changes:{user_preferences:[edit]} };
+  }, 'Saved to Debt Payoff.', () => { state.loans[index] = { ...state.loans[index], ...patch }; });
+  if (!saved) return;
+  if (state.route === 'wealth') wealth();
+  if (dialog.open && form.isConnected) { showDebt(); dialog.scrollTop = 0; }
 }
 
 function editLoan(live,index,l) {
@@ -1848,6 +1927,8 @@ function applySampleSettings({ name, changes }) {
 }
 
 function editSettings(section) {
+  if (savingChanges()) return;
+  clearSaveNotice();
   const live = state.liveData;
   if (isLivePage && !live) return;
   if (live?.recordsUnavailable && section !== 'profile') {
@@ -1876,31 +1957,18 @@ function editSettings(section) {
     if (remove) form.querySelector('#remove-setting').onclick = () => editor('Remove rule?', '<p class="note">Future transactions will stop using this rule. Past categories will stay the same.</p>', remove, 'Remove rule');
     form.onsubmit = async event => {
       event.preventDefault();
-      if (dialog.dataset.busy) return;
-      const error = form.querySelector('[role=alert]');
-      error.textContent = '';
       const values = Object.fromEntries(new FormData(form));
-      const close = document.querySelector('#close-dialog');
-      dialog.dataset.busy = 'true';
-      close.disabled = true;
-      for (const control of form.elements) control.disabled = true;
-      try {
-        const request = await submit(values);
-        if (typeof request === 'string') { error.textContent = request; return; }
-        if (!dialog.open || !form.isConnected) return;
-        if (live) await liveConnection.saveSettings(live, request);
-        else applySampleSettings(request);
-        announce('Changes saved.');
-      } catch (err) {
-        error.textContent = err.code === 'SAVE_CONFLICT'
-          ? 'Some changes weren’t accepted. Reload to see the latest settings before trying again.'
-          : 'Couldn’t confirm your changes. Reload to check what was saved.';
-        if (live && form.isConnected && !form.querySelector('[data-action="reload-live"]')) error.insertAdjacentHTML('afterend', '<button type="button" class="button" data-action="reload-live">Reload records</button>');
-      } finally {
-        delete dialog.dataset.busy;
-        close.disabled = false;
-        for (const control of form.elements) control.disabled = false;
-      }
+      const messages = {
+        profile: 'Profile name saved.', categories: 'Category saved.', expenses: 'Expense settings saved.',
+        merchant_rules: label !== 'Remove rule' ? 'Merchant rule saved.' : 'Merchant rule removed.',
+        transaction_rules: label !== 'Remove rule' ? 'Transaction rule saved.' : 'Transaction rule removed.',
+        trends: label === 'Show in Trends' ? 'Transaction shown in Trends.' : 'Transaction hidden from Trends.',
+        deleted: label === 'Delete forever' ? 'Transaction permanently deleted.' : 'Transaction restored.',
+      };
+      const saved = await saveEditor(form, live, () => submit(values), messages[section], applySampleSettings);
+      if (!saved || !live) return;
+      if (dialog.open && form.isConnected) dialog.close();
+      refreshEditedRecords(live, section);
     };
     return form;
   }
@@ -2057,6 +2125,7 @@ ${setting('expenses', 'settings', 'Expense handling', 'Payments to people, cash 
 ${setting('trends', 'trends', 'Trends exclusions', 'Hide or show transactions in Trends')}</section>
 <div class="section-label">SUPPORT</div><section class="card settings-card">${settingsRow('doc', 'Privacy policy', 'See how Averlen handles your information', 'href="https://averlen.app/privacy.html" target="_blank" rel="noopener"')}${settingsRow('doc', 'Terms of service', 'Review the terms for using Averlen', 'href="https://averlen.app/terms.html" target="_blank" rel="noopener"')}${settingsRow('spark', 'Help & feedback', 'Share an idea or tell us what is not working', 'href="https://averlen.app/support.html" target="_blank" rel="noopener"')}${settingsRow('activity', live ? 'About web access' : 'About this preview', live ? 'What the website can and can’t do' : 'How the sample preview works', 'data-action="about"')}</section>
 </div></div></div>`;
+  updateSaveControls();
 }
 // Household: who is in it, and for the owner, removing someone or cancelling
 // an invite. Read fresh from the server each time it opens. Inviting and
@@ -2077,8 +2146,9 @@ async function showHousehold() {
   dialog.querySelectorAll('[data-remove-member]').forEach(button => button.addEventListener('click', () => confirmRemoveMember(household.members.find(m => m.id === button.dataset.removeMember))));
   dialog.querySelectorAll('[data-cancel-invite]').forEach(button => button.addEventListener('click', async () => {
     button.disabled = true;
-    try { await liveConnection.cancelInvite(button.dataset.cancelInvite); if (!button.isConnected || !dialog.open) return; announce('Invite cancelled.'); void showHousehold(); }
-    catch (error) { button.disabled = false; const target = button.isConnected && document.querySelector('#household-error'); if (target) target.textContent = liveMessage(error); }
+    const finish = showButtonProgress(button, 'Cancelling…');
+    try { await liveConnection.cancelInvite(button.dataset.cancelInvite); if (!button.isConnected || !dialog.open) return; if (!savingChanges()) saveFeedback('saved', 'Invite cancelled.'); void showHousehold(); }
+    catch (error) { button.disabled = false; finish(); const target = button.isConnected && document.querySelector('#household-error'); if (target) target.textContent = liveMessage(error); }
   }));
 }
 function confirmRemoveMember(member) {
@@ -2092,6 +2162,7 @@ function confirmRemoveMember(member) {
     const field = form.querySelector('#confirm-password'), password = field?.value || ''; if (field) field.value = '';
     const button = form.querySelector('[type=submit]'), cancel = form.querySelector('#cancel-remove-member'), close = document.querySelector('#close-dialog');
     button.disabled = true; cancel.disabled = true; close.disabled = true; dialog.dataset.busy = 'true';
+    const finish = showButtonProgress(button, 'Removing member…');
     try {
       await liveConnection.removeMember(member.id, password);
       delete dialog.dataset.busy; close.disabled = false;
@@ -2102,6 +2173,7 @@ function confirmRemoveMember(member) {
       if (state.phase === 'ready') openDialog('Removed', `<p class="subtle">${esc(who)} is no longer in your household.</p><p class="note">To use AI questions again, select Ask Averlen at the top of the page.</p>`);
       announce(`${who} was removed from your household.`);
     } catch (error) {
+      finish();
       const target = document.querySelector('#remove-member-error'); if (target) target.textContent = liveMessage(error);
       button.disabled = false; cancel.disabled = false; close.disabled = false; delete dialog.dataset.busy;
     }
@@ -2115,7 +2187,7 @@ function showSettingsInfo() {
 }
 
 function resetSample() {
-  clearPlanNotice();
+  clearSaveNotice();
   samplePlans = { manual: [], dismissed: [] };
   subscriptionsCache.key = '';
   sampleSettings = freshSampleSettings();
@@ -2183,6 +2255,7 @@ function render() {
     main.innerHTML = '<section class="card account-gate"><h2>Your saved records could not be loaded</h2><p class="note">Your account controls are still available. Try reloading your records, or continue to account management.</p><div class="button-row"><button class="button primary" data-action="reload-live">Reload records</button><button class="button" data-action="manage-account">Manage account</button></div></section>'; return;
   }
   ({ login, home, activity, trends, wealth, settings, account }[state.route])();
+  updateSaveControls();
 }
 function updateThemeControl() {
   const toggle = document.querySelector('#theme-toggle');
@@ -2202,7 +2275,8 @@ function openDialog(title, body) {
   document.querySelector('#dialog-body').innerHTML = body;
   if (!dialog.open) dialog.showModal();
   else document.querySelector('#close-dialog').focus();
-  placePlanNotice();
+  placeSaveNotice();
+  updateSaveControls();
 }
 function openAbout() {
   if (isLivePage) { openDialog('Averlen on the web', '<p class="subtle">Your saved Averlen records are available here using your existing account. Manage categories, rules, and deleted transactions in Settings. You can also manage your AI sharing choice, ask questions where available, export records and request account deletion. Bank linking and transaction entry remain in the iPhone or iPad app.</p><p class="note">Account deletion and data export use the same server permissions as the app and require you to confirm your identity.</p>'); return; }
@@ -2258,7 +2332,7 @@ function showMonthlyReport() {
 }
 
 function clearLiveRecords() {
-  clearPlanNotice();
+  clearSaveNotice();
   Object.assign(state, resetDashboard());
   comingUpCache = { key: '', report: null };
   subscriptionsCache = { key: '', items: [] };
@@ -2385,11 +2459,13 @@ function liveAccountAction(kind) {
     const field = form.querySelector('#confirm-password'), password = field?.value || ''; if (field) field.value = '';
     const button = form.querySelector('[type=submit]'), cancel = form.querySelector('#cancel-live-action'), close = document.querySelector('#close-dialog');
     button.disabled = true; cancel.disabled = true; close.disabled = true; dialog.dataset.busy = 'true';
+    const finish = showButtonProgress(button, kind === 'delete' ? 'Deleting account…' : 'Preparing export…');
     try {
       if (kind === 'delete') await liveConnection.deleteAccount(password);
-      else { const data = await liveConnection.exportData(password); downloadJson(data, 'averlen-account-data.json'); dialog.close(); }
+      else { const data = await liveConnection.exportData(password); downloadJson(data, 'averlen-account-data.json'); dialog.close();
+        if (!savingChanges()) saveFeedback('saved', 'Export ready. Check your downloads.'); }
     } catch (error) { const target = document.querySelector('#account-action-error'); if (target) target.textContent = liveMessage(error); }
-    finally { button.disabled = false; cancel.disabled = false; close.disabled = false; delete dialog.dataset.busy; }
+    finally { finish(); button.disabled = false; cancel.disabled = false; close.disabled = false; delete dialog.dataset.busy; }
   });
 }
 function downloadJson(data, filename) {
@@ -2420,7 +2496,7 @@ document.querySelector('#about-preview').addEventListener('click', openAbout);
 document.querySelector('#close-dialog').addEventListener('click', () => dialog.close());
 dialog.addEventListener('cancel', event => { if (dialog.dataset.busy === 'true') event.preventDefault(); });
 dialog.addEventListener('close', () => {
-  placePlanNotice();
+  placeSaveNotice();
   if (!dialog.open) dialog.querySelector('#ask-card')?.remove();
   dialog.querySelectorAll('input[type=password]').forEach(input => { input.value = ''; });
 });

@@ -33,7 +33,7 @@ if (['?plans', '?reviews'].includes(location.search)) {
           edit.base_version !== (current?.version || 0) || (current && current.id !== edit.id)) throw Error('Unexpected income plan');
       changes.user_preferences = [...(changes.user_preferences || []).filter(p => p.pref_key !== key),
         {...edit.data, household_id:data.profile.household.id, version:edit.base_version+1}];
-      return { accepted:[edit], rejected:[] };
+      return { accepted:[{ id:edit.id, op:edit.op, version:edit.base_version+1 }], rejected:[] };
     }
     const edits = request.changes.recurring_overrides;
     if (!edits || request.expected_household_id !== data.profile.household.id) throw Error('Unexpected settings');

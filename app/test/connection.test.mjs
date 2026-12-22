@@ -575,6 +575,71 @@ test('loan conflict retries disjoint edits once and rejects same-loan conflicts'
     const save=connection.saveSettings(events.at(-1).data,{changes:{user_preferences:[row]}});
     if (clash) await assert.rejects(save,e=>e.code==='SAVE_CONFLICT'); else await save;
     assert.equal(count,clash ? 1 : 2);
+    const saved = events.at(-1).data;
+    assert.deepEqual(saved.plans.loans.map(loan => loan.monthlyPayment), clash ? [500,200] : [600,250]);
+    assert.equal(saved.settings.user_preferences[0].version, clash ? 1 : 3);
     connection.dispose();
   }
+});
+
+test('settings edits match a fresh load, reuse receipt versions, and never refetch the transaction history', async () => {
+  const {change,restoreData,keys} = await import('../../preview/settings.js');
+  const {normalizeSnapshot} = await import('../data.js');
+  const data=fixture(), tables=data.payload.changes, household_id=data.profile.household.id;
+  Object.assign(tables.categories[0], {version:3});
+  tables.categories.find(row=>row.id==='investments').default_slug='investments';
+  tables.transactions.push({...tables.transactions[0], id:'broker', category_id:'investments'});
+  tables.transactions.push({...tables.transactions.at(-1), id:'archived', is_deleted:true, version:4, amount:'-4.56'});
+  tables.transactions.push({...tables.transactions[0], id:'unknown', category_id:null, is_deleted:true, version:5});
+  let version=20;
+  data.settingsPush=({changes})=>{
+    const accepted=[];
+    for (const [table,edits] of Object.entries(changes)) {
+      for (const edit of edits) {
+        const list=tables[table] ||= [];
+        const prior=list.find(row=>row.id===edit.id);
+        assert.equal(edit.base_version,prior?.version??0);
+        const next = edit.data ? {...edit.data, household_id} : {...prior,is_deleted:true};
+        next.version=++version;
+        // The sync endpoint orders records by ascending version.
+        if (prior) list.splice(list.indexOf(prior),1);
+        list.push(next);
+        accepted.push({id:edit.id, op:edit.op, version:String(version)});
+      }
+    }
+    return {accepted:accepted.reverse(),rejected:[]};
+  };
+  const {events,connection,server}=await setup(data);
+  const live=events.at(-1).data;
+  const save=async (table,...edits)=>{
+    await connection.saveSettings(live,{changes:{[table]:await Promise.all(edits)}});
+    const fresh=normalizeSnapshot(data.profile,data.billing,data.payload);
+    for (const key of ['categories','transactions','plans']) assert.deepEqual(live[key],fresh[key]);
+    assert.deepEqual(live.settings.preferences,fresh.settings.preferences);
+  };
+  const pref=(pref_key,v)=>change('user_preferences',live.settings.user_preferences.find(p=>p.pref_key===pref_key),{pref_key,pref_value:{v}});
+  await save('categories',change('categories',live.settings.categories[0],{name:'Food',color_hex:'123456',sort_order:0}));
+  const rule={merchant_name:'cafe',category_id:'groceries'};
+  await save('merchant_rules',change('merchant_rules',null,rule));
+  await save('merchant_rules',change('merchant_rules',live.settings.merchant_rules[0],null));
+  assert.ok(live.settings.merchant_rules[0].is_deleted);
+  await save('merchant_rules',change('merchant_rules',live.settings.merchant_rules[0],rule));
+  assert.equal(live.settings.merchant_rules.length,1);
+  assert.equal(live.settings.merchant_rules[0].is_deleted,false);
+  await save('user_preferences',pref(keys.trends,['TX-1','ARCHIVED']),pref(keys.investments,true),pref(keys.cash,'GROCERIES'));
+  for (const row of live.settings.transactions) await save('transactions',change('transactions',row,restoreData(row)));
+  await save('user_preferences',pref(keys.trends,[]),pref(keys.investments,false));
+  await save('user_preferences',pref('candor_retirement_income_v1',{age:69}));
+  assert.equal(server.requests.filter(r=>r.path==='/api/sync/pull').length,1);
+  assert.equal(events.filter(e=>e.phase==='ready').length,1);
+  connection.dispose();
+});
+
+test('a membership change prevents a pending save before writing and clears the previous dashboard', async () => {
+  const data=fixture(), {events,connection,server}=await setup(data);
+  data.profile.members.push({id:'new-member'});
+  await assert.rejects(connection.saveSettings(events.at(-1).data,{name:'New Name'}), {code:'HOUSEHOLD_CHANGED'});
+  assert.equal(events.at(-1).phase,'error');
+  assert.equal(server.requests.some(request=>request.method==='PATCH'),false);
+  connection.dispose();
 });

@@ -49,11 +49,11 @@ async function check(browser,width,colorScheme,live) {
       await page.locator('[data-plan-edit]').first().click();
       await page.selectOption('#plan-cycle','365');
       await page.click('#subscription-editor .primary');
-      await page.waitForSelector('.plan-notice[data-state="saved"]');
+      await page.waitForSelector('.save-notice[data-state="saved"]');
       assert.match(await card.innerText(), /\$13\.00\/mo/);
       await page.locator('.plan-row').filter({hasText:'Yearly'}).locator('[data-plan-edit]').click();
       await page.click('[value="hide"]');
-      await page.waitForSelector('.plan-notice[data-state="saved"]');
+      await page.waitForSelector('.save-notice[data-state="saved"]');
       await page.click('#close-dialog');
       assert.match(await card.innerText(), /\$12\.00\/mo/);
     } else {
@@ -103,7 +103,7 @@ async function check(browser,width,colorScheme,live) {
 }
 async function checkReviews(page) {
   const card = page.locator('.home-subscriptions');
-  const notice = page.locator('.plan-notice');
+  const notice = page.locator('.save-notice');
   const review = async (merchant, action) => {
     await page.locator('.plan-row').filter({hasText:merchant}).getByRole('button',{name:'Review',exact:true}).first().click();
     await page.getByRole('button',{name:action,exact:true}).click();
@@ -118,12 +118,12 @@ async function checkReviews(page) {
   };
   const finish = async accepted => {
     await page.evaluate(ok => window.__qaFinishReview(ok),accepted);
-    await page.waitForSelector('.plan-notice[data-state="'+(accepted?'saved':'error')+'"]');
+    await page.waitForSelector('.save-notice[data-state="'+(accepted?'saved':'error')+'"]');
   };
   await card.click();
   await review('Spotify','Still active');
   await page.click('#close-dialog');
-  await page.waitForSelector('body > .plan-notice');
+  await page.waitForSelector('body > .save-notice');
   assert.match(await card.innerText(),/0 active/);
   if (process.env.SLOW_REVIEW_MS) await page.waitForTimeout(Number(process.env.SLOW_REVIEW_MS));
   await finish(true);
@@ -151,7 +151,7 @@ async function checkReviews(page) {
   await card.click();
   await review('Corner Gym','Not a subscription');
   await page.keyboard.press('Escape');
-  await page.waitForSelector('body > .plan-notice');
+  await page.waitForSelector('body > .save-notice');
   await page.click('#account-settings:visible, #settings-link:visible');
   await page.click('[data-action=logout]');
   await page.waitForSelector('#live-email');
