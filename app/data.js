@@ -74,7 +74,7 @@ export function normalizeSnapshot(profile, billing, payload) {
   const trendExcludedIds = new Set(trendExclusions.map(id => String(id).toLowerCase()));
   const includeInvestments = preferences.get('candor_include_investments') === true;
   const purges = new Set(rows(changes.transaction_purges || []).map(row => row.id));
-  const editableKeys = new Set(['candor_p2p_category_id', 'candor_atm_category_id', 'candor_include_investments', 'candor_trends_excluded_ids']);
+  const editableKeys = new Set(['candor_retirement_income_v1', 'candor_p2p_category_id', 'candor_atm_category_id', 'candor_include_investments', 'candor_trends_excluded_ids']);
   const settings = {
     categories: categoryRows,
     recurring_overrides: rows(changes.recurring_overrides || []).filter(row => belongs(row, householdId)),
@@ -181,7 +181,7 @@ export function normalizeBankAccounts(items) {
       accounts.push({
         id: account.id, itemId: item.item_id, institution: text(item.institution_name) || 'Connected bank', name: text(account.name) || 'Account',
         mask: text(account.mask), type, subtype: text(account.subtype), currency: text(account.balances?.iso_currency_code),
-        balance: current ?? 0, asset: type === 'depository' || type === 'investment',
+        ...(current == null ? { missingBalance: true } : {}), balance: current ?? 0, asset: type === 'depository' || type === 'investment',
       });
     }
   }

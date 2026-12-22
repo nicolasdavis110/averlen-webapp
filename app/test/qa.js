@@ -20,6 +20,16 @@ if (location.search === '?plans') {
       merchant_name: 'Spotify', amount: 12, date: new Date(2026,month-1,day,12).toISOString() });
   }
   data.settingsPush = request => {
+    if (request.changes.user_preferences && request.expected_household_id === data.profile.household.id) {
+      const [edit] = request.changes.user_preferences;
+      const key = 'candor_retirement_income_v1';
+      const current = changes.user_preferences?.find(p => p.pref_key === key);
+      if (edit.op !== 'upsert' || edit.data.pref_key !== key || !edit.data.pref_value?.v?.acknowledged ||
+          edit.base_version !== (current?.version || 0) || (current && current.id !== edit.id)) throw Error('Unexpected income plan');
+      changes.user_preferences = [...(changes.user_preferences || []).filter(p => p.pref_key !== key),
+        {...edit.data, household_id:data.profile.household.id, version:edit.base_version+1}];
+      return { accepted:[edit], rejected:[] };
+    }
     const edits = request.changes.recurring_overrides;
     if (!edits || request.expected_household_id !== data.profile.household.id) throw Error('Unexpected settings');
     for (const edit of edits) {

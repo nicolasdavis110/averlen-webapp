@@ -1,10 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=4e1b8e7069';
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=4e1b8e7069';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=4e1b8e7069';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=4e1b8e7069';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=4e1b8e7069';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=4e1b8e7069';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=4e1b8e7069';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=25a38bcfaa';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=25a38bcfaa';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=25a38bcfaa';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=25a38bcfaa';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=25a38bcfaa';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=25a38bcfaa';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=25a38bcfaa';
+
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel } from './retirement-income.js?v=25a38bcfaa';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -105,7 +107,7 @@ const wealthHistory = makeWealthHistory(today, wealthAccounts.reduce((sum, accou
     return { ...point, liabilities, assets: point.cents + liabilities };
   });
 function savedTheme() { try { const value = localStorage.getItem('averlen.theme'); return ['light', 'dark'].includes(value) ? value : null; } catch { return null; } }
-const samplePlanning = () => ({ retirement: demoRetirementPlan(), retirementBalance: RETIREMENT.demoBalance, loans: demoLoans(today), debtExtra: 200, split: false, share: 50, lens: 'household' });
+const samplePlanning = () => ({ livingMode: null, sampleIncome: null, retirement: demoRetirementPlan(), retirementBalance: RETIREMENT.demoBalance, loans: demoLoans(today), debtExtra: 200, split: false, share: 50, lens: 'household' });
 const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse();
 // The sample opens straight into the sample account; only the live page starts signed out.
 // Question bar. Held in page memory only: never written to storage, and wiped
@@ -1116,7 +1118,7 @@ function planningCards() {
   const debtCard = portfolio
     ? `<button class="plan-card" data-action="debt"><span class="plan-icon">${icon('down')}</span><span><small class="plan-kicker">Debt Payoff · ${portfolio.loanCount === 1 ? '1 loan' : `${portfolio.loanCount} loans`}</small><strong>${compactDollars(portfolio.totalBalance)} owed</strong><small>${debtSubline(portfolio)}</small></span>${chevron}</button>`
     : `<button class="plan-card" data-action="debt"><span class="plan-icon">${icon('down')}</span><span><strong>Simulate your debt payoff</strong><small>Add a loan ${state.liveData ? 'in the iPhone or iPad app ' : ''}to see interest paid and how to pay it off faster.</small></span>${chevron}</button>`;
-  return retirementCard + debtCard;
+  return retirementSwitch(retirementCard) + debtCard;
 }
 function wealth() {
   const model = wealthModel(), { lens, mine } = model;
@@ -1180,7 +1182,333 @@ function retirementDialogBody(model) {
   const row = (label, value, sign = '') => value > 0.5 ? `<div class="definition"><span>${label}</span><strong>${sign}${dollars(value)}</strong></div>` : '';
   return `<div class="retirement-status status-${result.status}"><span class="plan-icon status-${result.status}">${icon(statusIcon[result.status])}</span><div><small>${statusLabel[result.status]}</small><strong>${gapHeadline(result.gap)}</strong></div></div><div class="stats"><div><div class="stat-label">Projected at ${result.laterRetirementAge}</div><div class="stat-value">${compactDollars(result.projectedBalance)}</div></div><div><div class="stat-label">Your goal</div><div class="stat-value">${compactDollars(result.requiredNestEgg)}</div></div></div>${chart}<h3 class="dialog-subhead">How it adds up</h3>${row('Today’s savings grow to', b.currentBalance)}${row('Contributions add', b.contributions)}${row('Spending you’ll need', b.spending)}${row('Education costs', b.education)}${row('Healthcare before Medicare', b.healthcare)}${row('Social Security reduces the need by', b.socialSecurity, '−')}<h3 class="dialog-subhead">Your plan</h3><div class="definition"><span>Retirement savings today</span><strong>${dollars(model.balance)}</strong></div><div class="definition"><span>Age · retire at</span><strong>${plan.currentAge} · ${plan.targetRetirementAge}${plan.includesPartner && plan.spouseCurrentAge != null ? ` (partner ${plan.spouseCurrentAge} · ${plan.spouseTargetRetirementAge})` : ''}</strong></div><div class="definition"><span>Salary · contribution</span><strong>${dollars(plan.annualSalary)} · ${plan.contributionPercent}%</strong></div><div class="definition"><span>Yearly spending in retirement</span><strong>${dollars(plan.targetAnnualSpending)}</strong></div>`;
 }
+// Retirement income uses an independent household preference. Keep sample
+// drafts in memory and clear them with the rest of the dashboard.
+function incomeAccounts() {
+  const live = state.liveData, map = new Map();
+  const overrides = retirementModel().plan?.accountOverrides || {};
+  const banks = live ? live.bankAccounts : wealthAccounts.filter(a => !a.manual && a.asset)
+    .map(a => ({ ...a, type:'depository', subtype:a.id, balance:a.cents/100 }));
+  for (const a of banks) {
+    if (!['investment','depository'].includes(a.type) || (a.currency && a.currency.trim().toUpperCase() !== 'USD') ||
+        a.missingBalance || !Number.isFinite(a.balance) || map.has(a.id)) continue;
+    const fallback = a.type === 'investment' || ['savings','hsa','money market'].includes((a.subtype || '').toLowerCase());
+    map.set(a.id, { id:a.id, name:a.name + (a.mask ? ' ••' + a.mask : ''), value:Math.max(0,a.balance),
+      selected: Object.hasOwn(overrides,a.id) ? overrides[a.id] === true : fallback });
+  }
+  for (const a of wealthAccounts.filter(a => a.manual && a.asset)) {
+    const id = live ? a.id.toUpperCase() : a.id;
+    if (map.has(id) || !Number.isFinite(a.cents)) continue;
+    const fallback = a.icon === 'chart.line.uptrend.xyaxis' || a.id === 'sample-401k';
+    map.set(id,{ id, name:a.name + ' · Manual', value:Math.max(0,a.cents/100),
+      selected: Object.hasOwn(overrides,id) ? overrides[id] === true : fallback });
+  }
+  return map;
+}
+function recordedAverage() {
+  const live = state.liveData;
+  if (live && (live.banksUnavailable || live.skippedTransactions || !live.billing.hasAccess || live.recordsUnavailable)) return null;
+  const key = n => localDateKey(new Date(today.getFullYear(),today.getMonth()-n,1)).slice(0,7);
+  if (!rows.some(r => !r.deleted && r.date.slice(0,7) < key(6))) return null;
+  const investments = new Set(categories.filter(c => c.slug === 'investments').map(c => c.id));
+  const eligible = rows.filter(r => !investments.has(r.category));
+  let sum = 0;
+  for (let i=1; i<=6; i++) {
+    const amount = totals(forMonth(eligible,key(i))).spending;
+    if (!(amount > 0)) return null;
+    sum += amount;
+  }
+  return Math.round(sum/6)/100;
+}
+function savedIncome() {
+  return state.liveData ? state.liveData.settings.preferences[incomeKey] : state.sampleIncome;
+}
+const livingMode = () => state.livingMode ?? (savedIncome() != null);
+function initialIncome(accounts, average) {
+  const p = newIncomePlan(planMonth(today)), old = retirementModel().plan;
+  if (old && state.liveData) {
+    p.age = old.currentAge;
+    p.horizon = Math.max(95,p.age+5);
+    p.partner = old.includesPartner;
+    p.partnerAge = old.spouseCurrentAge ?? p.age;
+    const raw = state.liveData.plans.retirement;
+    if (raw.socialSecurity?.custom) {
+      p.benefit = Math.round(old.socialSecurity.amount/12*100)/100;
+      p.start = old.socialSecurity.startAge;
+    }
+    if (raw.spouseSocialSecurity?.custom) {
+      p.partnerBenefit = Math.round(old.spouseSocialSecurity.amount/12*100)/100;
+      p.partnerStart = old.spouseSocialSecurity.startAge;
+    }
+  }
+  p.spending = average ?? Math.round((old?.targetAnnualSpending || 0)/12*100)/100;
+  p.accounts = [...accounts.values()].filter(a => a.selected).map(a => a.id);
+  return p;
+}
+function incomeSnapshot() {
+  const p = savedIncome(), now = planMonth(today);
+  if (p == null) return {};
+  const issue = planIssue(p,now);
+  if (issue) return { issue, p: planIssue(p,p?.month) ? null : p };
+  const accounts = incomeAccounts();
+  if (p.accounts.some(id => !accounts.has(id))) return { p, issue:'Selected balances are missing. Review accounts before using this projection.' };
+  const balance = p.accounts.reduce((sum,id) => sum + accounts.get(id).value, p.additional);
+  const report = incomeReport(p,balance,now,0,true);
+  if (!report) return { p, issue:'Review savings, your reserve and assumptions before using this projection.' };
+  return { p,report,balance,partial:!!state.liveData?.banksUnavailable };
+}
+function retirementSwitch(planning) {
+  const living = livingMode();
+  return `<div class="retirement-choice"><div role="group" aria-label="Retirement stage" class="retirement-tabs">
+    <button aria-pressed="${!living}" data-action="planning-stage">Planning for retirement</button>
+    <button aria-pressed="${living}" data-action="living-stage">Living in retirement</button></div>
+    ${living ? `<button class="plan-card income-card" data-action="retirement">${incomeSummary(incomeSnapshot())}${chevron}</button>` : planning}</div>`;
+}
+function setStage(living) {
+  state.livingMode = living;
+  wealth();
+  document.querySelector(living ? '[data-action="living-stage"]' : '[data-action="planning-stage"]')?.focus({preventScroll:true});
+}
+function incomeSummary({p,report,issue,partial}) {
+  if (!report) return `<span><strong>${issue ? 'Review retirement income' : 'How long could your savings last?'}</strong>
+    <small>${esc(issue || 'Estimate monthly withdrawals, explore spending and test difficult markets.')}</small></span>`;
+  const y = report.current, coverage = y.spending ? Math.min(100,Math.round(y.income/y.spending*100)) : 100;
+  const diff = report.limit == null ? null : report.limit-y.spending;
+  return `<span class="income-copy"><small class="plan-kicker">Retirement income · Base estimate</small>
+    <strong>${incomeLabel(report.baseline,p.horizon)}</strong>
+    <small>${(report.baseline.gapAge ?? p.horizon)-y.age} years from age ${y.age}${partial ? ' · Bank updates incomplete' : ''}</small>
+    <progress max="100" value="${coverage}" aria-label="Monthly spending covered by income"></progress>
+    <small>${coverage}% of monthly spending covered by income</small>
+    <span class="income-figures"><span>Spending <b>${planMoney(y.spending)}</b></span><span>Income <b>${planMoney(y.income)}</b></span>
+    <span>Gross withdrawal <b>${planMoney(Math.max(0,y.spending-y.income)/(1-p.tax/100))}</b></span></span>
+    <small class="income-space">${diff == null ? 'One-time costs or legacy goal exceed projected resources.' :
+      planMoney(Math.abs(diff))+'/mo '+(diff >= 0 ? 'of estimated flexibility' : 'above the modeled limit')}</small></span>`;
+}
+const incomeRow = (name,value) => `<div class="income-row"><span>${esc(name)}</span><b>${planMoney(value)}</b></div>`;
+function incomeTimeline(p, report) {
+  return report.years.map((y,i) => {
+    const titles = [];
+    if (!i) titles.push('Today');
+    if (y.age === p.start && p.benefit) titles.push('Social Security');
+    if (p.partner && y.age-p.age+p.partnerAge === p.partnerStart && p.partnerBenefit) titles.push('Partner benefit');
+    if (y.age === p.pensionStart && p.pension) titles.push('Pension starts');
+    if (y.age === p.workEnd && p.work) titles.push('Work income ends');
+    if (y.age === p.payoff && p.housing) titles.push('Housing payment ends');
+    if (y.oneOff) titles.push('One-time costs');
+    if (!titles.length) return '';
+    return `<li><b>Age ${y.age} · ${titles.join(', ')}</b><small>${dollars(y.income)} income · ${dollars(y.spending)} spending per month</small>
+      ${p.events.filter(e => e.age === y.age && y.oneOff).map(e => incomeRow(e.kind,e.cost)).join('')}</li>`;
+  }).join('') + `<li>Age ${p.horizon} · Plan ends</li>`;
+}
+function incomeExplorer(p, report, balance) {
+  const age = report.current.age, slider = dialog.querySelector('#income-range'), scrub = dialog.querySelector('#income-age');
+  const colors = ['var(--green)','#5188d9','#dc8a39'];
+  function update() {
+    const point = Number(scrub.value), spending = Number(slider.value);
+    const test = incomeReport(p,balance,planMonth(today),spending-report.current.spending);
+    if (!test) return;
+    const max = Math.max(1,...test.paths.flatMap(path=>path.balances));
+    const x = i => 10+i*480/(p.horizon-age);
+    dialog.querySelector('#income-spend').textContent = planMoney(spending)+'/mo';
+    dialog.querySelector('#income-age-value').textContent = 'Age '+point;
+    dialog.querySelector('#income-lines').innerHTML = `<svg viewBox="0 0 500 187" role="img" aria-label="Projected savings through age ${p.horizon}">
+      ${[12,92,172].map(y=>`<path d="M10 ${y}H490" stroke="var(--line)"/>`).join('')}
+      ${test.paths.map((s,k)=>`<polyline fill="none" stroke="${colors[k]}" stroke-width="3" points="${s.balances.map((v,i)=>x(i)+','+(172-v/max*160)).join(' ')}"/>`).join('')}
+      <path d="M${x(point-age)} 5v172" stroke="var(--muted)" stroke-dasharray="4 3"/>
+      ${test.paths.map((s,k)=>`<circle cx="${x(point-age)}" cy="${172-s.balances[point-age]/max*160}" r="5" fill="${colors[k]}" stroke="var(--card)"/>`).join('')}</svg>
+      <div class="income-axis"><span>Age ${age}</span><span>${dollars(max)} peak</span><span>Age ${p.horizon}</span></div>`;
+    dialog.querySelector('#income-scenarios').innerHTML = test.paths.map((path,i)=>
+      `<div class="income-case" style="border-color:${colors[i]}"><div class="income-row"><b>${path.name}</b><b>${dollars(path.balances[point-age])}</b></div>
+      <small>${incomeLabel(path,p.horizon)}</small></div>`).join('') +
+      incomeRow('Available after reserve',test.available)+incomeRow('Base balance at '+p.horizon,test.baseline.ending)+incomeRow('Legacy goal',p.legacy)+
+      (test.baseline.ending < p.legacy ? '<p class="note">This scenario falls short of the legacy goal.</p>' : '');
+  }
+  const plot = dialog.querySelector('#income-lines');
+  const explore = e => {
+    const rect = plot.querySelector('svg').getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width * 500 - 10) / 480;
+    scrub.value = Math.round(age + Math.max(0, Math.min(1, x)) * (p.horizon - age));
+    update();
+  };
+  plot.onpointerdown = e => { plot.setPointerCapture(e.pointerId); explore(e); };
+  plot.onpointermove = e => { if (plot.hasPointerCapture(e.pointerId)) explore(e); };
+  slider.oninput = scrub.oninput = update;
+  dialog.querySelector('#income-reset').onclick = () => { slider.value = report.current.spending; scrub.value = p.horizon; update(); };
+  update();
+}
+function showIncome() {
+  const model = incomeSnapshot(), {p,report,balance,issue} = model;
+  const editable = canEditPlan() && (!issue || p);
+  const edit = editable ? `<button class="button ${report ? '' : 'primary'}" data-action="income-edit">${p ? 'Edit income plan' : 'Set up retirement income'}</button>` : '';
+  if (!report) {
+    if (!issue && editable) { editIncome(); return; }
+    openDialog('Retirement income',`<p class="subtle">${esc(issue || 'An active Averlen plan is needed to save an income plan.')}</p>${edit}`);
+    return;
+  }
+  const y = report.current, essentials = Math.max(0,p.essential-(p.spending-y.spending));
+  const ss = (y.age >= p.start ? p.benefit : 0)+(p.partner && p.partnerAge+y.age-p.age >= p.partnerStart ? p.partnerBenefit : 0);
+  const work = y.age < p.workEnd ? p.work : 0;
+  const avg = recordedAverage(), check = avg && incomeReport(p,balance,planMonth(today),avg-y.spending);
+  const funding = Math.max(y.income,y.spending);
+  const sourceRow = (name,value) => incomeRow(name+' · '+(funding ? Math.round(value/funding*100) : 0)+'%',value);
+  openDialog('Retirement income',`<div class="income-detail"><div class="income-card">${incomeSummary(model)}</div>${edit}
+    <h3>Monthly check-in</h3><p>${check ? `Recorded spending averaged ${planMoney(avg)}/mo over six full months, ${Math.abs(avg-y.spending)<.005 ? 'in line with your plan' : planMoney(Math.abs(avg-y.spending)) + (avg > y.spending ? ' above plan' : ' below plan')}. If that continues · ${incomeLabel(check.baseline,p.horizon)}.` :
+    'A comparison appears with six full months of recorded spending and complete bank updates.'}</p>
+    <small>Check for missing or one-time charges. Transfers and investment activity are excluded.</small>
+    <h3>Where it comes from</h3>${sourceRow('Social Security',ss)}${sourceRow('Pension',Math.max(0,y.income-ss-work-p.rent-p.other))}
+    ${sourceRow('Rental and other income',p.rent+p.other)}${sourceRow('Work',work)}${sourceRow('Savings after tax',Math.max(0,y.spending-y.income))}
+    ${y.income>y.spending ? incomeRow('Income left over',y.income-y.spending) : ''}
+    <small>Shares of monthly funds, including any surplus.</small>
+    <hr>${incomeRow('Essentials',essentials)}${incomeRow('Healthcare included',p.health)}${incomeRow('Flexible spending',y.spending-essentials)}
+    <p>${essentials ? `Income covers ${Math.min(100,Math.round(y.income/essentials*100))}% of essentials.` : 'Add essentials to check coverage.'}</p>
+    <h3>Explore spending</h3>${report.limit == null ? '' : incomeRow('Base monthly limit',report.limit)}<label for="income-range" class="income-row">Monthly scenario <b id="income-spend"></b></label>
+    <input id="income-range" type="range" step="any" min="${essentials}" max="${y.spending+Math.max(500,y.spending*.6)}" value="${y.spending}">
+    <div id="income-lines"></div><label for="income-age" class="income-row">Projected savings <b id="income-age-value"></b></label>
+    <input id="income-age" type="range" min="${y.age}" max="${p.horizon}" value="${p.horizon}">
+    <div id="income-scenarios"></div><button class="text-button" id="income-reset">Reset to plan</button>
+    <small>Only this chart and its balances change. Your saved spending stays the same.</small>
+    <h3>Your timeline</h3><ol>${incomeTimeline(p,report)}</ol>
+    <h3>How it’s estimated</h3>
+    <p>Annual return ${p.growth}%, inflation ${p.inflation}%, fees ${p.fee}% and effective withdrawal tax ${p.tax}%. Stronger returns add 2 percentage points. Early losses assume −20% then −10% in the first two plan periods before returning to base.</p>
+    <p>The limit targets the selected birthday and legacy in the base case. Spending is drawn at the beginning of each month. A shortfall is the first age when savings cannot cover a payment. Forecasts stop there. Surplus income is not reinvested. No survivor changes or future tax rules are assumed.</p>
+    <small>Illustrations in today’s dollars. Estimates are not financial advice.</small></div>`);
+  incomeExplorer(p,report,balance);
+}
+function editIncome() {
+  if (!canEditPlan()) return;
+  const live = state.liveData, accounts = incomeAccounts(), average = recordedAverage();
+  const source = savedIncome();
+  if (source != null && planIssue(source,source?.month)) return;
+  const p = source ? structuredClone(source) : initialIncome(accounts,average);
+  const steps = ['Your household','Your savings','Monthly income','Monthly spending','Future costs','Review assumptions'];
+  const money = (key,label,min=0,max=1e9,step='any') => `<div class="form-field"><label for="ri-${key}">${esc(label)}</label>
+    <input id="ri-${key}" type="number" required data-number="${key}" min="${min}" max="${max}" step="${step}" value="${p[key]}"></div>`;
+  const age = (key,label) => money(key,label,18,110,1);
+  const check = (key,label) => `<label class="ri-toggle"><input data-flag="${key}" type="checkbox" ${p[key]?'checked':''}>${esc(label)}</label>`;
+  const balance = () => p.accounts.reduce((s,id)=>s+(accounts.get(id)?.value || 0),p.additional);
+  function contents(n) {
+    switch (n) {
+    case 0: return `<p>Start · ${p.month%12+1}/${Math.floor(p.month/12)}. Other ages refer to you unless marked partner.</p>
+      ${p.month<planMonth(today)?'<button class="text-button" type="button" id="ri-restart">Restart at this month</button><p>Update both ages and remove costs already paid when restarting.</p>':''}
+      <div class="form-grid">${age('age','Your age at plan start')}${age('horizon','Plan through age')}</div>
+      ${check('partner','Include a partner')}<div id="ri-partner" ${p.partner?'':'hidden'}>${age('partnerAge','Partner’s age at start')}</div>
+      <p>${live?'Your household shares this plan.':'Sample data resets on reload.'} Review the starting figures from your existing plan, spending and accounts. Your planning answers stay separate.</p>`;
+    case 1: return `<p>Choose accessible USD savings. Count each asset once. Omit your home and any money already counted.</p>
+      ${live?.banksUnavailable?'<p class="preview-note">Bank balances may be incomplete.</p>':''}
+      ${[...accounts.values()].map((a,i)=>`<label class="ri-toggle"><input type="checkbox" data-account="${i}" ${p.accounts.includes(a.id)?'checked':''}><span>${esc(a.name)} · ${planMoney(a.value)}</span></label>`).join('')}
+      ${p.accounts.some(id=>!accounts.has(id))?'<p>Selected balances are missing. Try refreshing or exclude unavailable accounts.</p><button id="ri-exclude" type="button" class="text-button">Exclude unavailable accounts</button>':''}
+      <div class="form-grid">${money('additional','Other savings')}${money('reserve','Emergency reserve')}</div><div id="ri-balance"></div>
+      <p>The reserve stays outside your projection.</p>`;
+    case 2: return `<p>Enter take-home amounts excluding withdrawals. Income keeps pace with inflation except a fixed pension. Enter a fixed pension at its plan-start amount.</p>
+      <div class="form-grid">${money('benefit','Social Security')}${age('start','Starts at age')}
+      ${p.partner?money('partnerBenefit','Partner Social Security')+age('partnerStart','Partner starts at age'):''}
+      ${money('pension','Household pension')}${age('pensionStart','Pension starts at age')}</div>${check('indexed','Pension keeps up with inflation')}
+      <div class="form-grid">${money('rent','Net rental income')}${money('other','Other ongoing income')}${money('work','Work income')}${age('workEnd','Work ends at age')}</div>`;
+    case 3: return `${average?`<button class="text-button" type="button" id="ri-average">Use recorded average · ${planMoney(average)}</button><p>Last six full months excluding investments and transfers. Check for missing or unusual charges.</p>`:''}
+      <div class="form-grid">${money('spending','Total monthly spending')}${money('essential','Of that, essentials')}</div>
+      <div id="ri-flex"></div><p>Already included in essentials</p>
+      <div class="form-grid">${money('health','Healthcare')}${money('housing','Housing payment')}</div>
+      ${money('payoff','Payment ends at age (0 if ongoing)',0,110,1)}
+      <p>Only enter housing costs that stop at payoff. Keep maintenance, property taxes and insurance in ongoing expenses.</p>`;
+    case 4: return `<p>Include one-time costs paid from savings at the start of the chosen age. Omit costs in your monthly amount.</p>
+      ${p.events.map((e,i)=>`<fieldset class="ri-event"><legend>One-time cost ${i+1}</legend>
+        <select aria-label="Purpose" data-event="${i}" data-key="kind">${kinds.map(k=>`<option ${e.kind===k?'selected':''}>${k}</option>`).join('')}</select>
+        <div class="form-grid"><label class="form-field">Age<input type="number" data-event="${i}" data-key="age" min="${p.age}" max="${p.horizon-1}" value="${e.age}" required></label>
+        <label class="form-field">Amount<input type="number" data-event="${i}" data-key="cost" min=".01" max="1000000000" step="any" value="${e.cost}" required></label></div>
+        <button class="text-button" type="button" data-remove-event="${i}">Remove cost</button></fieldset>`).join('')}
+      ${p.events.length<20?'<button class="text-button" type="button" id="ri-add">Add a one-time cost</button>':''}
+      ${money('legacy','Legacy goal at end age')}`;
+    default: return `<p>Annual percentages for illustration. Tax applies to withdrawals including one-time costs. Use zero for savings already net of tax.</p>
+      <div class="form-grid">${money('growth','Return before costs (%)',-10,20)}${money('inflation','Inflation (%)',0,15)}
+      ${money('fee','Investment fees (%)',0,5)}${money('tax','Withdrawal tax (%)',0,60)}</div>
+      ${incomeRow('Available after reserve',balance()-p.reserve)}${incomeRow('Monthly spending',p.spending)}
+      ${check('acknowledged','I understand this is an estimate, not financial advice.')}<div id="ri-result"></div>`;
+    }
+  }
+  function step(n) {
+    openDialog('Retirement income',`<form id="income-survey"><progress max="6" value="${n+1}" aria-label="Setup progress"></progress>
+      <small>Step ${n+1} of 6 · Today’s US dollars</small><h3>${steps[n]}</h3>${contents(n)}
+      <p class="form-error" role="alert"></p><div class="button-row">${n?'<button type="button" class="button" id="ri-back">Back</button>':''}
+      <button class="button primary" type="submit">${n===5?'Save income plan':'Continue'}</button></div></form>`);
+    dialog.scrollTop = 0;
+    const form = dialog.querySelector('#income-survey'), error = form.querySelector('[role="alert"]');
+    const bind = (selector,fn) => { const control = form.querySelector(selector); if (control) control.onclick = fn; };
+    const refresh = () => {
+      if (n===1) form.querySelector('#ri-balance').innerHTML = incomeRow('Available',balance()-p.reserve);
+      if (n===3) form.querySelector('#ri-flex').innerHTML = incomeRow('Flexible',p.spending-p.essential);
+      if (n===5) {
+        const r = incomeReport(p,balance(),planMonth(today));
+        form.querySelector('#ri-result').textContent = r ? incomeLabel(r.baseline,p.horizon) : '';
+      }
+    };
+    function update(e) {
+      const el = e.target, d = el.dataset;
+      if (d.number) p[d.number] = el.valueAsNumber;
+      if (d.flag) {
+        p[d.flag] = el.checked;
+        if (d.flag === 'partner') {
+          form.querySelector('#ri-partner').hidden = !el.checked;
+          const field = form.querySelector('#ri-partnerAge');
+          if (!el.checked && !field.validity.valid) { field.value = 65; p.partnerAge = 65; }
+        }
+      }
+      if (d.account != null) {
+        const id = [...accounts.keys()][+d.account];
+        p.accounts = p.accounts.filter(v => v !== id);
+        if (el.checked) p.accounts.push(id);
+      }
+      if (d.event != null) p.events[+d.event][d.key] = d.key === 'kind' ? el.value : el.valueAsNumber;
+      error.textContent = '';
+      refresh();
+    }
+    form.oninput = update;
+    form.onchange = update;
+    refresh();
+    bind('#ri-restart',()=>{p.month=planMonth(today);step(n);});
+    bind('#ri-back',()=>step(n-1));
+    bind('#ri-exclude',()=>{p.accounts=p.accounts.filter(id=>accounts.has(id));step(n);});
+    bind('#ri-average',()=>{p.spending=average;form.querySelector('#ri-spending').value=average;refresh();});
+    bind('#ri-add',()=>{p.events.push({id:crypto.randomUUID().toUpperCase(),kind:'Home',age:Math.min(p.horizon-1,p.age+5),cost:0});step(n);});
+    form.querySelectorAll('[data-remove-event]').forEach(b=>{b.onclick=()=>{p.events.splice(+b.dataset.removeEvent,1);step(n);};});
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (dialog.dataset.busy || live !== state.liveData || !form.isConnected) return;
+      if (n===0 && p.age+Math.floor((planMonth(today)-p.month)/12)>=p.horizon) { error.textContent='Choose an end age after your current age.'; return; }
+      if (n===1 && (p.reserve>balance() || p.accounts.some(id=>!accounts.has(id)))) { error.textContent='Review your reserve and missing balances.'; return; }
+      if (n===3 && (p.spending<=0 || p.essential>p.spending || p.health+p.housing>p.essential+1e-6 || (p.payoff && p.payoff<18))) {
+        error.textContent='Check spending and payoff age. Essential costs include housing and healthcare and must fit within total spending.';return;
+      }
+      if (n<5) { step(n+1); return; }
+      const issue=planIssue(p,planMonth(today));
+      if (issue || !p.acknowledged) { error.textContent=issue || 'Please acknowledge the estimate.';return; }
+      const close = document.querySelector('#close-dialog');
+      dialog.dataset.busy='true';close.disabled=true;
+      for (const control of form.elements) control.disabled=true;
+      try {
+        if (live) {
+          const old=live.settings.user_preferences.find(row=>row.pref_key===incomeKey);
+          const edit=await change('user_preferences',old,{pref_key:incomeKey,pref_value:{v:p}});
+          if (!form.isConnected || !dialog.open || live!==state.liveData) return;
+          await liveConnection.saveSettings(live,{changes:{user_preferences:[edit]}});
+          if (state.liveData?.householdId!==live.householdId || state.liveData?.profile.user.id!==live.profile.user.id) return;
+        } else state.sampleIncome=structuredClone(p);
+        state.livingMode=true;
+        if (state.route==='wealth') { wealth(); showIncome(); dialog.scrollTop=0; }
+        else if (dialog.open) dialog.close();
+        announce('Retirement income plan saved.');
+      } catch {
+        error.textContent='Unable to confirm the save. Refresh and check your household plan before retrying.';
+      } finally {
+        close.disabled=false; delete dialog.dataset.busy;
+        for (const control of form.elements) control.disabled=false;
+      }
+    };
+  }
+  step(0);
+}
+
 function showRetirement() {
+  if (livingMode()) { showIncome(); return; }
   const model = retirementModel();
   if (state.liveData) {
     if (!model.result) { openDialog('Plan your retirement', `<p class="subtle">${model.unreadable ? 'Your saved plan needs a quick review in the iPhone or iPad app before it can be shown here.' : 'Answer a short survey in the iPhone or iPad app to see whether you’re on track. Your plan will appear here once it syncs.'}</p>`); return; }
@@ -1849,6 +2177,7 @@ document.addEventListener('click', event => {
       logout: () => { if (isLivePage) { void liveSignOut(); return; } resetSample(); state.session = false; state.pendingRoute = null; state.deletedPreview = false; location.href = '../'; },
       'reset-sample': () => { if (isLivePage) { void liveConnection?.refresh(); return; } resetSample(); render(); announce('Sample changes reset.'); },
       'monthly-report': showMonthlyReport, 'coming-up': () => showComingUp('upcoming'), subscriptions: showSubscriptions,
+      'living-stage': () => setStage(true), 'planning-stage': () => setStage(false), 'income-edit': editIncome,
       retirement: showRetirement, debt: showDebt, ownership: showOwnership,
       household: () => { void showHousehold(); },
       about: openAbout, 'banks-info': () => showSettingsInfo(),
