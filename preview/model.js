@@ -1,4 +1,4 @@
-import { transactions as specs } from './demo.js?v=cea74700b1';
+import { transactions as specs } from './demo.js?v=4e1b8e7069';
 
 // This preview is intentionally isolated from authentication, storage, and APIs.
 export const categories = [
@@ -322,6 +322,7 @@ export function activityMatches(rows, { month, category, type, query, visit, all
   const transfer = type === 'transfers' || categories.find(c => c.id === category)?.transfer === true;
   let hidden = 0, transfers = 0;
   const matches = rows.filter(tx => {
+    if (visit?.planIDs && !visit.planIDs.has(tx.id)) return false;
     if (tx.deleted || (!allDates && (tx.date.slice(0, 7) !== chosen || Number(tx.date.slice(8)) > cutoff))) return false;
     if (category && tx.category !== category) return false;
     if (!transfer && tx.transfer) { transfers++; return false; }

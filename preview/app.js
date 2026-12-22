@@ -1,10 +1,10 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=cea74700b1';
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=cea74700b1';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=cea74700b1';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=cea74700b1';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=cea74700b1';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=cea74700b1';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=cea74700b1';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=4e1b8e7069';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=4e1b8e7069';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=4e1b8e7069';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=4e1b8e7069';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=4e1b8e7069';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=4e1b8e7069';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=4e1b8e7069';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -251,40 +251,153 @@ function showComingUpHistory(id) {
 }
 
 // MARK: Subscriptions (recurringSection / recurringDetailsSheet in HomeView on iOS)
+let samplePlans = { manual: [], dismissed: [] };
 let subscriptionsCache = { key: '', items: [] };
-function subscriptionItems() {
+const planMoney = value => exactMoney(Math.round(value * 100));
+const planDate = at => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const planTotal = items => items.reduce((sum, item) => sum + monthlyEquivalent(item), 0);
+function subscriptionReport(month = state.month) {
   const live = state.liveData;
-  // Today for this month; the end of the month for a past one, as on iOS.
-  const referenceAt = state.month === currentMonth ? Date.now() : new Date(Number(state.month.slice(0, 4)), Number(state.month.slice(5, 7)), 0).getTime();
-  const key = [state.month === currentMonth ? asOf : state.month, rows.length, live ? live.householdId : 'sample', rows.map(row => row.category).join()].join('|');
-  if (subscriptionsCache.key === key && subscriptionsCache.liveData === live) return subscriptionsCache.items;
-  const items = detectSubscriptions(subscriptionInputs(rows), {
-    categories, referenceAt, dismissed: live?.plans?.recurring?.dismissed || [], manual: live?.plans?.recurring?.manual || [],
-    // Bills & Utilities are left to Coming up, as on the iPhone.
-    skipCategoryIds: categories.filter(cat => cat.slug === 'bills_utilities').map(cat => cat.id),
-  });
-  subscriptionsCache = { key, liveData: live, items };
-  return items;
+  const key = [month, asOf, rows.length, rows.map(row => row.category + !!row.deleted).join()].join('|');
+  if (subscriptionsCache.key === key && subscriptionsCache.liveData === live) return subscriptionsCache;
+  const start = new Date(month + '-01T00:00:00');
+  const referenceAt = month === currentMonth ? Date.now() : +new Date(start.getFullYear(), start.getMonth() + 1, 1) - 1;
+  const inputs = subscriptionInputs(rows);
+  const incomplete = !!(live?.banksUnavailable || live?.skippedTransactions || live?.recordsUnavailable);
+  const detect = at => detectSubscriptions(inputs, { categories, referenceAt: at, includeReview: true, incomplete,
+    ...(live ? live.plans?.recurring : samplePlans), skipCategoryIds: categories.filter(c => c.id === 'utilities').map(c => c.id) });
+  const items = detect(referenceAt);
+  const active = items.filter(p => p.status === 'active').sort((a,b) => a.nextAt - b.nextAt);
+  const total = planTotal(active);
+  const changes = [];
+  if (!incomplete && inputs.some(row => row.at < +start)) {
+    const previous = detect(+start - 1).filter(p => p.status === 'active');
+    const delta = total - planTotal(previous);
+    changes.push(Math.abs(delta) < .005 ? 'Unchanged from last month' :
+      `${planMoney(Math.abs(delta))} ${delta > 0 ? 'more' : 'less'} than last month`);
+    const drivers = [];
+    for (const p of active) {
+      const ids = new Set(p.ids), index = previous.findIndex(old => old.ids.some(id => ids.has(id)));
+      const cost = monthlyEquivalent(p);
+      if (index < 0) drivers.push([cost, `${p.merchantName} · now tracked at ${planMoney(cost)}/mo`]);
+      else {
+        const old = monthlyEquivalent(previous.splice(index, 1)[0]);
+        if (Math.abs(old - cost) >= .005) drivers.push([Math.abs(old - cost), `${p.merchantName} · ${planMoney(old)} → ${planMoney(cost)}/mo`]);
+      }
+    }
+    for (const p of previous) drivers.push([monthlyEquivalent(p), `${p.merchantName} · ${planMoney(monthlyEquivalent(p))}/mo left the estimate`]);
+    changes.push(...drivers.sort((a,b) => b[0] - a[0]).map(pair => pair[1]));
+  }
+  subscriptionsCache = { key, liveData: live, items, active, total, changes };
+  return subscriptionsCache;
 }
-const subscriptionsMonthly = items => money(Math.round(items.reduce((sum, item) => sum + monthlyEquivalent(item), 0) * 100));
-const subscriptionsTitle = items => items.length === 1 ? '1 subscription detected' : `${items.length} subscriptions detected`;
-const subscriptionCategory = item => item.category ? catFor(item.category) : { color: '#A0AEC0', icon: 'clock' };
 function subscriptionsCard() {
-  const items = subscriptionItems();
+  const { items, active, total, changes } = subscriptionReport();
   if (!items.length) return '';
-  const names = items.slice(0, 3).map(item => item.merchantName);
-  const detail = names.length === 1 ? `Currently tracking ${names[0]}.` : names.length === 2 ? `Currently tracking ${names[0]} and ${names[1]}.` : `Currently tracking ${names[0]}, ${names[1]}, and ${names[2]}.`;
-  return `<button class="card home-subscriptions" data-action="subscriptions" aria-label="Subscriptions, ${esc(subscriptionsTitle(items))}, ${subscriptionsMonthly(items)} a month. Opens the list">
+  const review = items.length - active.length;
+  const next = active.find(p => p.nextAt >= +new Date(asOf + 'T00:00:00')) || active[0];
+  return `<button class="card home-subscriptions" data-action="subscriptions">
     <span class="subscriptions-icon">${icon('repeat')}</span>
-    <span class="subscriptions-copy"><strong>Subscriptions</strong><small class="subscriptions-count">${esc(subscriptionsTitle(items))}</small><small>${esc(detail)}</small></span>
-    <span class="subscriptions-side"><strong>${subscriptionsMonthly(items)}/mo</strong><span class="subscriptions-logos" aria-hidden="true">${items.slice(0, 3).reverse().map(item => catIcon(subscriptionCategory(item), item.logo)).join('')}<span class="chevron">›</span></span></span>
+    <span class="subscriptions-copy"><strong>Subscriptions</strong><small class="subscriptions-count">${active.length} active · ${planMoney(total * 12)}/year estimated</small></span>
+    <span class="subscriptions-side"><strong>${planMoney(total)}/mo ›</strong></span>
+    <span class="subscriptions-notes">${review ? `<b>${review} to review · outside the total</b>` : ''}
+    ${changes.slice(0,2).map(line => `<span>${esc(line)}</span>`).join('')}
+    ${next ? `<span class="plan-next">Expected ${planDate(next.nextAt)} · ${esc(next.merchantName)} · ${planMoney(next.amount)}</span>` : ''}</span>
   </button>`;
 }
+function canEditPlan() {
+  return !isLivePage || (state.liveData?.billing?.hasAccess && !state.liveData.recordsUnavailable);
+}
 function showSubscriptions() {
-  const items = subscriptionItems();
-  openDialog('Subscriptions', `<div class="subscriptions-summary"><div><strong>Subscriptions</strong><small>${esc(subscriptionsTitle(items))}</small></div><strong>${subscriptionsMonthly(items)}/mo</strong></div>
-    <div class="subscriptions-list">${items.map(item => `<button class="tx-row" data-subscription="${esc(item.merchantName)}" data-subscription-month="${localDateKey(new Date(item.lastAt)).slice(0, 7)}">${catIcon(subscriptionCategory(item), item.logo)}<span><span class="merchant">${esc(item.merchantName)}</span><span class="tx-meta">Last: ${new Date(item.lastAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span></span><span class="amount">${money(Math.round(item.amount * 100))}</span></button>`).join('') || empty('No subscriptions detected.')}</div>
-    <p class="note">Annual and quarterly plans count at their monthly cost in the total. To mark a charge as not a subscription, use the iPhone or iPad app.</p>`);
+  const { items, active, total, changes } = subscriptionReport();
+  function section(title, plans) {
+    if (!plans.length) return '';
+    return `<h3>${title}</h3>${plans.map(p => `<div class="plan-row">
+      <div><strong>${esc(p.merchantName)}</strong><strong>${planMoney(p.amount)}</strong></div>
+      <small>${p.cycle.label} · ${planMoney(monthlyEquivalent(p))}/mo · ${p.reason}</small>
+      <small>Last ${planDate(p.lastAt)} · Expected ${planDate(p.nextAt)}</small>
+      <div>${canEditPlan() ? `<button class="text-button" data-plan-edit="${esc(p.id)}">${p.status === 'active' ? 'Edit plan' : 'Review'}</button>` : ''}
+      <button class="text-button" data-subscription="${esc(p.id)}">View charges (${p.ids.length})</button></div></div>`).join('')}`;
+  }
+  openDialog('Subscriptions', `<div class="subscriptions-summary"><div><strong>${active.length} active</strong><small>${planMoney(total * 12)}/year estimated</small></div><strong>${planMoney(total)}/mo</strong></div>
+    ${changes.map(line => `<p class="note">${esc(line)}</p>`).join('')}
+    <p class="note">Only active plans count. Estimates spread the latest charge across the billing period. Renewal dates can vary.</p>
+    ${section('Possible subscriptions', items.filter(p => p.status === 'possible'))}
+    ${section('Possibly ended', items.filter(p => p.status === 'overdue'))}
+    ${section('Active · by expected renewal', active)}${items.length ? '' : empty('No subscriptions detected.')}`);
+}
+function trackButton(tx) {
+  if (!canEditPlan() || tx.deleted || tx.excluded || tx.transfer || tx.income || (tx.signedCents ?? tx.cents) <= 0 ||
+      tx.date > asOf || !String(tx.merchantName ?? tx.merchant).trim()) return '';
+  const tracked = subscriptionReport(currentMonth).items.find(p => p.ids.includes(tx.id));
+  return `<button class="button" data-plan-tx="${esc(tx.id)}">${tracked ? 'Review subscription' : 'Mark as subscription'}</button>`;
+}
+function editPlan(id, fromTx) {
+  const live = state.liveData;
+  const tx = rows.find(row => row.id === id);
+  if (!tx || !canEditPlan() || (fromTx && !trackButton(tx))) return;
+  const item = subscriptionReport(fromTx ? currentMonth : state.month).items.find(p => p.ids.includes(id));
+  if (!item && !fromTx) return;
+  const original = subscriptionInputs([tx])[0];
+  const plan = item || { id, ids: [id], amount: original.amount, lastAt: original.at, merchantName: tx.merchant, cycle: cycles[2],
+    nextAt: advance(original.at, cycles[2]) };
+  const future = at => [asOf, localDateKey(new Date(at))].sort()[1];
+  openDialog(plan.merchantName, `<form id="subscription-editor">
+    <p class="subtle">${planMoney(plan.amount)} · Last charge ${planDate(plan.lastAt)} · ${plan.ids.length} matched</p>
+    <div class="form-field"><label for="plan-cycle">Frequency</label><select id="plan-cycle">${cycles.map(c =>
+      `<option value="${c.value}" ${c.value === plan.cycle.value ? 'selected' : ''}>${c.label}</option>`).join('')}</select></div>
+    <div class="form-field"><label for="plan-date">Next renewal</label><input type="date" required min="${asOf}" max="9999-12-31" value="${future(plan.nextAt)}" id="plan-date"></div>
+    <p id="plan-equivalent" class="subtle"></p>
+    <p class="note">Changes apply only to this plan. Tracking won’t cancel a service or edit transactions.${live ? ' Your household shares this estimate.' : ' Sample changes reset on reload.'}</p>
+    <p role="alert" class="form-error"></p><div class="button-row">
+    <button type="submit" class="button primary">${plan.status === 'overdue' ? 'Still active' : 'Confirm subscription'}</button>
+    ${item ? `<button type="submit" class="button" value="hide" formnovalidate>${plan.status === 'possible' ? 'Not a subscription' : 'Stop tracking'}</button>` : ''}
+    ${fromTx ? '' : '<button type="button" class="text-button" data-action="subscriptions">Back</button>'}</div></form>`);
+  const form = document.querySelector('#subscription-editor'), frequency = form.querySelector('#plan-cycle'), date = form.querySelector('#plan-date');
+  const cycle = () => cycles.find(c => c.value === +frequency.value);
+  const update = () => { form.querySelector('#plan-equivalent').textContent = planMoney(plan.amount * cycle().periods / 12) + ' monthly equivalent'; };
+  frequency.onchange = () => { date.value = future(advance(plan.lastAt, cycle())); update(); };
+  update();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (dialog.dataset.busy || live !== state.liveData) return;
+    const hide = event.submitter?.value === 'hide';
+    const ids = new Set(plan.ids.map(value => value.toLowerCase()));
+    const previous = live ? (live.settings.recurring_overrides || []).filter(row => !row.is_deleted) :
+      [...samplePlans.manual, ...samplePlans.dismissed].map(merchant_key => ({ merchant_key }));
+    const old = previous.filter(row => ids.has(readChoice(row.merchant_key)?.anchor));
+    const revision = old.reduce((n, row) => Math.max(n, readChoice(row.merchant_key).revision + 1), Date.now());
+    const day = (hide ? future(plan.nextAt) : date.value).replaceAll('-', '');
+    const key = `avp1:${plan.id.toLowerCase()}:${cycle().value}:${day}:${revision}`;
+    const error = form.querySelector('[role=alert]');
+    if (!readChoice(key)) { error.textContent = 'Check this plan and renewal date.'; return; }
+    dialog.dataset.busy = 'true';
+    const close = document.querySelector('#close-dialog');
+    close.disabled = true;
+    for (const control of form.elements) control.disabled = true;
+    try {
+      if (live) {
+        const create = await change('recurring_overrides', null, { merchant_key: key, override_type: hide ? 'dismissed' : 'manual' });
+        const remove = await Promise.all(old.map(row => change('recurring_overrides', row, null)));
+        if (!form.isConnected || !dialog.open || state.liveData !== live) return;
+        await liveConnection.saveSettings(live, { changes: { recurring_overrides: [create, ...remove] } });
+      } else {
+        for (const list of ['manual', 'dismissed']) samplePlans[list] = samplePlans[list].filter(k => !ids.has(readChoice(k)?.anchor));
+        samplePlans[hide ? 'dismissed' : 'manual'].push(key);
+        subscriptionsCache.key = '';
+        dialog.close();
+        render();
+      }
+      if (state.session && state.route === 'home' && !fromTx && (!live || live.householdId === state.liveData?.householdId)) showSubscriptions();
+      announce(hide ? 'Tracking stopped.' : 'Subscription confirmed.');
+    } catch {
+      error.textContent = 'Couldn’t confirm your changes. Reload to check what was saved.';
+    } finally {
+      delete dialog.dataset.busy;
+      close.disabled = false;
+      for (const control of form.elements) control.disabled = false;
+    }
+  };
 }
 
 const ASK_EXAMPLES = [
@@ -766,13 +879,14 @@ function activityRows() {
   const { visit, allDates } = state;
   const period = periodName(visit?.month || state.month, visit?.cutoff ?? 31);
   document.querySelector('#month').hidden = !!visit || allDates;
+  document.querySelector('#search-dates').hidden = !!visit?.planIDs;
   document.querySelector('#search-dates').textContent = allDates ? `Return to ${period}` : 'Search all dates';
   const toggle = document.querySelector('#activity-hidden');
   toggle.hidden = !hidden && !visit?.includeHidden;
   toggle.textContent = visit?.includeHidden ? 'Use Trends filters' : `Show hidden (${hidden})`;
   const total = totals(data);
   const amount = state.type === 'transfers' ? '' : state.type === 'income' ? ` · ${exactMoney(total.income)} income` : ` · ${exactMoney(total.spending)} spent`;
-  const scope = visit?.source === 'trends' ? (visit.includeHidden ? ' · Including hidden charges' : ' · Counted in Trends') : '';
+  const scope = visit?.planIDs ? ' · Subscription charges' : visit?.source === 'trends' ? (visit.includeHidden ? ' · Including hidden charges' : ' · Counted in Trends') : '';
   document.querySelector('#result-count').textContent = `${data.length} ${state.liveData ? '' : 'sample '}transaction${data.length === 1 ? '' : 's'}${amount} · ${allDates ? 'All dates' : period}${scope}${transfers ? ` · ${transfers} transfer${transfers === 1 ? '' : 's'} hidden` : ''}`;
   const groups = new Map();
   for (const tx of data) {
@@ -1413,6 +1527,8 @@ function showSettingsInfo() {
 }
 
 function resetSample() {
+  samplePlans = { manual: [], dismissed: [] };
+  subscriptionsCache.key = '';
   sampleSettings = freshSampleSettings();
   categories.splice(0, categories.length, ...originalCategories.map(c => ({ ...c })));
   rows.splice(0, rows.length, ...makeDemo(today));
@@ -1741,15 +1857,14 @@ document.addEventListener('click', event => {
     };
     actions[action]?.();
   }
+  const edit = event.target.closest('[data-plan-edit],[data-plan-tx]');
+  if (edit) { editPlan(edit.dataset.planEdit || edit.dataset.planTx, edit.hasAttribute('data-plan-tx')); return; }
   const subscription = event.target.closest('[data-subscription]');
   if (subscription) {
-    // Like the iPhone: open Activity searching for this merchant.
-    if (dialog.open) dialog.close();
-    state.visit = null; state.allDates = false;
-    state.query = subscription.dataset.subscription; state.category = ''; state.type = '';
-    // Web Activity shows one month at a time, so open the month of the latest charge.
-    if (months.includes(subscription.dataset.subscriptionMonth)) { state.month = subscription.dataset.subscriptionMonth; document.querySelector('#month').value = state.month; }
-    if (location.hash === '#activity') { state.route = 'activity'; render(); } else location.hash = 'activity';
+    const plan = subscriptionReport().items.find(p => p.id === subscription.dataset.subscription);
+    if (!plan) return;
+    Object.assign(state, { visit: { source: 'home', planIDs: new Set(plan.ids) }, allDates: true, query: '', category: '', type: '' });
+    navigate('activity');
     return;
   }
   const cashFlow = event.target.closest('[data-ask-cash-flow]');
@@ -1814,10 +1929,10 @@ document.addEventListener('click', event => {
     else location.hash = 'activity';
   }
   const txButton = event.target.closest('[data-tx]');
-  if (txButton && state.liveData) { const tx = rows.find(row => row.id === txButton.dataset.tx); openDialog(tx.merchant, `<p class="subtle">${dateLabel(tx.date)} · ${esc(catFor(tx.category).name)}</p><div class="dialog-value">${tx.income ? '+' : '−'}${exactMoney(tx.cents)}</div><p class="note">${esc(tx.note || '')}</p><p class="note">This saved transaction is read-only on the website. Edit it in the iPhone or iPad app.</p>`); return; }
+  if (txButton && state.liveData) { const tx = rows.find(row => row.id === txButton.dataset.tx); openDialog(tx.merchant, `<p class="subtle">${dateLabel(tx.date)} · ${esc(catFor(tx.category).name)}</p><div class="dialog-value">${tx.income ? '+' : '−'}${exactMoney(tx.cents)}</div><p class="note">${esc(tx.note || '')}</p><p class="note">This saved transaction is read-only on the website. Edit it in the iPhone or iPad app.</p>${trackButton(tx)}`); return; }
   if (txButton) {
     const tx = rows.find(row => row.id === txButton.dataset.tx);
-    openDialog(tx.merchant, `<p class="subtle">${dateLabel(tx.date)} · Sample transaction</p><div class="dialog-value ${tx.income ? 'positive' : ''}">${tx.income ? '+' : '−'}${exactMoney(tx.cents)}</div><label for="edit-category" class="dialog-label">Category</label><select id="edit-category">${categories.filter(cat => (cat.id === 'income') === tx.income).map(cat => `<option value="${esc(cat.id)}" ${cat.id === tx.category ? 'selected' : ''}>${esc(cat.name)}</option>`).join('')}</select><p class="note">Try a different category. This changes sample data in this browser only and resets on reload.</p><div class="button-row"><button class="button primary" id="save-category">Save sample category</button></div>`);
+    openDialog(tx.merchant, `<p class="subtle">${dateLabel(tx.date)} · Sample transaction</p><div class="dialog-value ${tx.income ? 'positive' : ''}">${tx.income ? '+' : '−'}${exactMoney(tx.cents)}</div><label for="edit-category" class="dialog-label">Category</label><select id="edit-category">${categories.filter(cat => (cat.id === 'income') === tx.income).map(cat => `<option value="${esc(cat.id)}" ${cat.id === tx.category ? 'selected' : ''}>${esc(cat.name)}</option>`).join('')}</select><p class="note">Try a different category. This changes sample data in this browser only and resets on reload.</p><div class="button-row"><button class="button primary" id="save-category">Save sample category</button>${trackButton(tx)}</div>`);
     document.querySelector('#save-category').addEventListener('click', () => { tx.category = document.querySelector('#edit-category').value; dialog.close(); render(); announce('Sample category updated.'); });
   }
   const accountButton = event.target.closest('[data-account]');

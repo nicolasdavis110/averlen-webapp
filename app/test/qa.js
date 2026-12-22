@@ -12,6 +12,26 @@ if (location.search === '?escape-test') {
   data.payload.changes.transactions[0].merchant_name = '<em>Example market</em>';
 }
 data.payload.changes.transactions.push({ ...data.payload.changes.transactions[0], id: 'test-transfer', merchant_name: 'Example savings transfer', amount: '500.00', is_internal_transfer: true });
+if (location.search === '?plans') {
+  const changes = data.payload.changes;
+  changes.recurring_overrides = [];
+  for (let month = 5; month <= 10; month++) for (const day of [5,12]) {
+    changes.transactions.push({ ...changes.transactions[0], id: `00000000-0000-4000-8000-${String(month * 100 + day).padStart(12,'0')}`,
+      merchant_name: 'Spotify', amount: 12, date: new Date(2026,month-1,day,12).toISOString() });
+  }
+  data.settingsPush = request => {
+    const edits = request.changes.recurring_overrides;
+    if (!edits || request.expected_household_id !== data.profile.household.id) throw Error('Unexpected settings');
+    for (const edit of edits) {
+      const index = changes.recurring_overrides.findIndex(row => row.id === edit.id);
+      if (edit.op === 'delete' && index >= 0 && edit.base_version === 1) changes.recurring_overrides.splice(index,1);
+      else if (edit.op === 'upsert' && index < 0 && edit.base_version === 0 && edit.data.merchant_key.startsWith('avp1:'))
+        changes.recurring_overrides.push({ ...edit.data, household_id: data.profile.household.id, version: 1 });
+      else throw Error('Unexpected override');
+    }
+    return { accepted: edits, rejected: [] };
+  };
+}
 const auth = fakeAuth(), server = fakeServer(data);
 // Question bar stand-in: ?ask=cap, ?ask=off, ?ask=fail or ?ask=slow show those
 // states; ?ask=consent starts with AI questions not turned on yet;

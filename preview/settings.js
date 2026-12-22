@@ -28,6 +28,7 @@ export async function change(table, previous, data, purge = false) {
   let id = previous?.id;
   if (!id) {
     if (table === 'merchant_rules') id = await settingsId('merchant_rule', data.merchant_name);
+    else if (table === 'recurring_overrides') id = await settingsId('recurring_override', data.merchant_key);
     else if (table === 'user_preferences') id = await settingsId('user_preference', data.pref_key);
     else id = crypto.randomUUID();
   }

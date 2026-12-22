@@ -2,7 +2,7 @@
 // the input rules from its DerivedTransactionStore overload. Keep the two in
 // step. Unlike Coming up, this works on exact moments, not calendar days: the
 // iPhone measures gaps with timeIntervalSince, so a gap can be 30.96 days.
-import { normalizeMerchant, legacyMerchantKey, subscriptionMatch } from './money-ahead.js?v=cea74700b1';
+import { normalizeMerchant, legacyMerchantKey, subscriptionMatch } from './money-ahead.js?v=4e1b8e7069';
 
 const DAY = 86400000;
 const gapDays = (newer, older) => (newer.at - older.at) / DAY;
@@ -37,15 +37,6 @@ function hasExactPrice(charges) {
   return high - low <= Math.max(0.10, Math.abs(low) * 0.005);
 }
 const continuesCycle = (gap, cycle) => Math.abs(gap - cycle) <= Math.max(5, cycle * 0.35);
-function isActive(charges, referenceAt) {
-  const latest = charges[0];
-  if (charges.length < 2 || !latest) return false;
-  if (new Set(charges.map(charge => monthOf(charge.at))).size < 2) return false;
-  const cycle = medianGapDays(charges) ?? 0;
-  const windowDays = Math.max(45, Math.min(cycle * 1.6, cycle + 60));
-  return latest.at >= addDays(referenceAt, -Math.trunc(windowDays));
-}
-
 /** Charges grouped by price, each group newest first. */
 function priceStreams(charges) {
   const streams = [];
@@ -63,7 +54,8 @@ function priceStreams(charges) {
 }
 /** Each result is one subscription's charges, newest first. */
 export function subscriptionChains(charges) {
-  const streams = priceStreams(charges).sort((a, b) => b[0].at - a[0].at);
+  const mixed = charges.length && isMixed(normalizeMerchant(charges[0].merchantName));
+  const streams = priceStreams(charges).flatMap(monthlySlots).sort((a, b) => b[0].at - a[0].at);
   const chains = [];
   for (const stream of streams) {
     const streamEnd = stream[0].at;
@@ -72,9 +64,11 @@ export function subscriptionChains(charges) {
     if (cycle != null && cycle < longCycleDays) {
       chains.forEach((chain, index) => {
         const chainStart = chain.at(-1)?.at;
-        if (chainStart == null) return;
+        if (chainStart == null || (chain.length === 1 && mixed) || Math.abs(chain.at(-1).amount - stream[0].amount) > Math.max(2, stream[0].amount * .5)) return;
         const gap = (chainStart - streamEnd) / DAY;
-        if (!(gap > 0) || !continuesCycle(gap, cycle) || !(gap < (best?.gap ?? Infinity))) return;
+        const missed = !mixed && stream.length >= 3 && chain.length >= 2 && cycle >= 26 && cycle <= 35 &&
+          Math.abs(gap - cycle * 2) <= 5 && medianGapDays(chain) >= 26 && medianGapDays(chain) <= 35;
+        if (!(gap > 0) || (!missed && !continuesCycle(gap, cycle)) || !(gap < (best?.gap ?? Infinity))) return;
         best = { index, gap };
       });
     }
@@ -83,74 +77,158 @@ export function subscriptionChains(charges) {
   return chains;
 }
 
-/**
- * transactions: [{ at (ms), amount (signed dollars as synced), merchantName, logo, isIncome, category }]
- * already without transfers, excluded categories and uncounted investments.
- * Returns RecurringItem-like rows, largest first.
- */
-export function detectSubscriptions(transactions, { categories = [], referenceAt, dismissed = [], manual = [], skipCategoryIds = [] }) {
-  const dismissedKeys = new Set(dismissed), manualKeys = new Set(manual), skip = new Set(skipCategoryIds);
-  const catLookup = new Map(categories.map(category => [category.id, category]));
-  const lookbackStart = addDays(referenceAt, -760), shortCycleStart = addDays(referenceAt, -425);
-  const withinWindow = chain => isLongCycle(chain) ? chain : chain.slice(0, (index => index < 0 ? chain.length : index)(chain.findIndex(charge => charge.at < shortCycleStart)));
-  const groups = new Map(), matchCache = new Map();
-  for (const tx of transactions) {
-    if (tx.at < lookbackStart || tx.at > referenceAt || tx.isIncome) continue;
-    if (tx.category != null && skip.has(tx.category)) continue;
-    const rawName = String(tx.merchantName).trim();
-    const key = normalizeMerchant(rawName);
-    if (!key || dismissedKeys.has(key)) continue;
-    const isManual = manualKeys.has(key);
-    if (!isManual && rawName.includes('*') && dismissedKeys.has(legacyMerchantKey(rawName))) continue;
-    const match = matchCache.get(key) ?? subscriptionMatch(rawName);
-    matchCache.set(key, match);
-    if (!isManual && match === 'none') continue;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(tx);
+export const cycles = [
+  [7, 'Weekly', 52, 7], [14, 'Every 2 weeks', 26, 14], [30, 'Monthly', 12, 15],
+  [60, 'Every 2 months', 6, 28], [90, 'Quarterly', 4, 28], [180, 'Twice a year', 2, 60], [365, 'Yearly', 1, 30],
+].map(([value, label, periods, grace]) => ({ value, label, periods, grace }));
+const midnight = at => new Date(at).setHours(0, 0, 0, 0);
+export function advance(at, cycle, n = 1) {
+  if (cycle.value <= 14) return addDays(midnight(at), n * cycle.value);
+  const d = new Date(at), month = d.getMonth() + n * (12 / cycle.periods);
+  const last = new Date(d.getFullYear(), month + 1, 0).getDate();
+  return +new Date(d.getFullYear(), month, Math.min(d.getDate(), last));
+}
+function nextRenewal(latest, cycle, choice) {
+  if (!choice) return advance(latest.at, cycle);
+  const threshold = midnight(latest.at) + 3 * DAY;
+  if (choice.anchor === String(latest.id).toLowerCase() || choice.nextAt > threshold) return choice.nextAt;
+  let n = Math.max(1, Math.floor((latest.at - choice.nextAt) / DAY / (365.25 / cycle.periods)) - 1);
+  while (n < 10000 && advance(choice.nextAt, cycle, n) <= threshold) n++;
+  return advance(choice.nextAt, cycle, n);
+}
+export function readChoice(key, hidden = false) {
+  const parts = /^avp1:([a-z0-9_-]+):(\d+):(\d{4})(\d{2})(\d{2}):([1-9]\d*)$/.exec(key);
+  if (!parts) return null;
+  const [, anchor, value, y, m, d, revision] = parts;
+  const cycle = cycles.find(c => String(c.value) === value), date = new Date(+y, m - 1, +d);
+  if (!cycle || y < 1900 || date.getFullYear() !== +y || date.getMonth() !== m - 1 || date.getDate() !== +d ||
+      !Number.isSafeInteger(+revision) || +revision >= Number.MAX_SAFE_INTEGER) return null;
+  return { anchor, cycle, nextAt: +date, revision: +revision, hidden };
+}
+function group(rows, field) {
+  const map = new Map();
+  for (const row of rows) {
+    const key = field(row);
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(row);
   }
+  return map;
+}
+function accountGroups(rows) {
+  const accounts = [...group(rows, row => row.account).values()];
+  if (accounts.length < 2 || accounts.some(a => !a[0].account || a.length < 2)) return [rows];
+  const dates = accounts.map(a => a.map(r => r.at));
+  return Math.max(...dates.map(a => Math.min(...a))) <= Math.min(...dates.map(a => Math.max(...a))) ? accounts : [rows];
+}
+function monthlySlots(rows) {
+  if (rows.length < 6) return [rows];
+  const day = row => new Date(row.at).getDate();
+  const groups = group(rows, row => { const date = new Date(row.at); return date.getFullYear() * 12 + date.getMonth(); });
+  const paired = [...groups.keys()].filter(key => groups.get(key).length === 2);
+  if (paired.length < 3 || !paired.some(key => groups.get(key - 1)?.length === 2 && groups.get(key - 2)?.length === 2) ||
+      [...groups.values()].some(a => a.length > 2)) return [rows];
+  const first = paired.map(k => day(groups.get(k)[1])), second = paired.map(k => day(groups.get(k)[0]));
+  const left = Math.max(...first), right = Math.min(...second);
+  if (left - Math.min(...first) > 3 || Math.max(...second) - right > 3 || left >= right) return [rows];
+  return [rows.filter(r => day(r) * 2 <= left + right), rows.filter(r => day(r) * 2 > left + right)];
+}
+const isMixed = key => /apple[./ ]*(?:com[./ ]*)?bill|google[ *]+play|amazon fresh/.test(key);
+const isBill = key => /\b(?:insurance|mortgage|utilities|electric|wireless|verizon|t[ -]?mobile|xfinity|comcast|spectrum internet|at&t|geico|state farm|allstate|progressive|phone bill|rent payment|water bill)\b/.test(key);
+
+export function detectSubscriptions(transactions, { categories = [], referenceAt, dismissed = [], manual = [],
+  skipCategoryIds = [], includeReview = false, incomplete = false }) {
+  const no = new Set(dismissed), yes = new Set(manual), skip = new Set(skipCategoryIds);
+  const cats = new Map(categories.map(cat => [cat.id, cat]));
+  const overrides = new Map();
+  for (const key of [...yes, ...no]) {
+    const choice = readChoice(key, no.has(key));
+    if (choice && choice.revision >= (overrides.get(choice.anchor)?.revision || 0)) overrides.set(choice.anchor, choice);
+  }
+  const choiceOf = row => overrides.get(String(row.id).toLowerCase());
+  const day = midnight(referenceAt), earliest = addDays(day, -820), recent = addDays(day, -425);
+  const inputs = transactions.filter(r => !r.isIncome && !r.transfer && !r.excluded && !r.deleted && Number.isFinite(r.amount) &&
+    r.amount > 0 && r.at <= referenceAt && (r.at >= earliest || choiceOf(r)));
   const results = [];
-  for (const [key, charges] of groups) {
-    const chains = subscriptionChains(charges).map(withinWindow).filter(chain => chain.length)
-      .map((chain, index) => ({ chain, index }))
-      .sort((a, b) => (b.chain.length - a.chain.length) || (b.chain[0].at - a.chain[0].at) || (a.index - b.index))
-      .map(entry => entry.chain);
-    let active = [];
-    for (const chain of chains) {
-      if (!(active.length === 0 || (chain.length >= 4 && !isLongCycle(chain)))) continue;
-      if (billsOnCycle(chain) && isActive(chain, referenceAt) && (!isLongCycle(chain) || hasExactPrice(chain))) active.push(chain);
-    }
-    if (!active.length) {
-      if (manualKeys.has(key) && chains.length) active = [chains[0]];
-      else if (matchCache.get(key) === 'guaranteed') {
-        const all = charges.filter(charge => charge.at >= shortCycleStart).sort((a, b) => b.at - a.at);
-        if (isActive(all, referenceAt)) active = [all];
+  for (const [key, rows] of group(inputs, r => normalizeMerchant(r.merchantName))) {
+    if (!key) continue;
+    const marked = yes.has(key), scoped = rows.some(r => choiceOf(r));
+    const blocked = no.has(key) || (!marked && rows.every(r => r.merchantName.includes('*') && no.has(legacyMerchantKey(r.merchantName))));
+    if (!scoped && (blocked || (!marked && rows.length < 2))) continue;
+    const match = subscriptionMatch(key), bill = isBill(key), mixed = isMixed(key);
+    if (!scoped && !marked && (bill || (match === 'none' && (!includeReview || rows.length < 3)))) continue;
+    let found = false;
+    for (const account of accountGroups(rows)) {
+      const gap = account.length === 2 ? Math.abs(gapDays(...account)) : 0;
+      const annualPair = match !== 'none' && gap >= 350 && gap <= 380;
+      let chains = (annualPair ? [account.slice().sort((a,b) => b.at - a.at)] : subscriptionChains(account))
+        .map(chain => isLongCycle(chain) || chain.some(r => choiceOf(r)) ? chain : chain.filter(r => r.at >= recent)).filter(c => c.length);
+      // Keep a well-established schedule through one duplicate posting.
+      // Repeated same-day pairs without account IDs need explicit choices.
+      chains = chains.flatMap(chain => {
+        const days = group(chain, r => midnight(r.at));
+        if (days.size === chain.length) return [chain];
+        const explicit = chain.filter(choiceOf);
+        if (days.size >= 5 && days.size + 1 === chain.length && explicit.length <= 1) {
+          return [[...days.values()].map(day => day.find(choiceOf) || day.sort((a,b) => b.at - a.at || String(a.id).localeCompare(String(b.id)))[0])];
+        }
+        return explicit.map(row => [row]);
+      });
+      if (match === 'guaranteed' && !scoped && !annualPair && chains.length && chains.every(c => c.length === 1) && account.length >= 2) {
+        chains = [account.filter(r => r.at >= recent).sort((a,b) => b.at - a.at)].filter(c => c.length);
+      }
+      chains.sort((a,b) => b.length - a.length || b[0].at - a[0].at);
+      let accepted = false;
+      for (const chain of chains) {
+        const latest = chain[0], cat = cats.get(latest.category);
+        const choice = chain.map(r => choiceOf(r)).filter(Boolean).sort((a,b) => b.revision - a.revision)[0];
+        const fixed = skip.has(latest.category) || ['housing','debt','childcare','bills_utilities'].includes(cat?.slug);
+        if (choice?.hidden || (!choice && (blocked || (!marked && (bill || fixed))))) continue;
+        const legacy = marked && !found, median = medianGapDays(chain);
+        const inferred = choice?.cycle || cycles[billingCycles.findIndex(([lo, hi]) => median >= lo * .9 && median <= hi * 1.1)];
+        const regular = inferred && billsOnCycle(chain) && (inferred.value > 14 || chain.length >= 3);
+        const months = new Set(chain.map(r => monthOf(r.at))).size;
+        const steady = regular && new Set(chain.map(r => midnight(r.at))).size === chain.length &&
+          (months >= 2 || (chain.length >= 3 && inferred.value === 7));
+        const long = isLongCycle(chain), supported = !accepted || (chain.length >= (mixed ? 4 : 3) && !long);
+        const confident = choice || (legacy && rows.length === 1) || (steady && (match !== 'none' || legacy) &&
+          supported && (!long || hasExactPrice(chain)) && !(mixed && chain.length < 3));
+        const unknown = steady && chain.length >= 3 && chain.length * 3 >= account.length * 2 && hasExactPrice(chain);
+        const plausible = legacy || (match === 'none' ? unknown : steady) ||
+          (match === 'guaranteed' && chain.length >= 2 && months >= 2);
+        if (!confident && !(includeReview && plausible)) continue;
+        const cycle = inferred || cycles[2], nextAt = nextRenewal(latest, cycle, choice);
+        const age = Math.round((day - nextAt) / DAY);
+        let status, reason;
+        if (age > cycle.grace) {
+          if (!(includeReview && (choice || legacy || (confident && age <= cycle.grace + 90)))) continue;
+          status = incomplete ? 'possible' : 'overdue';
+          reason = incomplete ? 'Check recent bank activity' : 'No recent renewal found';
+        } else if (confident) {
+          status = 'active';
+          reason = choice ? 'Confirmed' : chain.length + ' matching charges';
+          accepted = true;
+        } else {
+          status = 'possible';
+          reason = steady ? chain.length + ' similar charges' : 'Verify the billing frequency';
+        }
+        found = true;
+        results.push({ id: latest.id, ids: chain.map(r => r.id), amount: latest.amount, lastAt: latest.at,
+          merchantName: latest.merchantName, logo: latest.logo || '', category: latest.category, categoryIcon: cat?.icon ?? null,
+          categoryColor: cat?.color ?? null, status, reason, cycle, intervalDays: cycle.value, nextAt });
       }
     }
-    for (const chain of active) {
-      const latest = chain[0];
-      const category = latest.category != null ? catLookup.get(latest.category) : null;
-      results.push({
-        merchantName: latest.merchantName, amount: latest.amount, lastAt: latest.at, logo: latest.logo || '',
-        category: latest.category, categoryIcon: category?.icon ?? null, categoryColor: category?.color ?? null,
-        intervalDays: medianGapDays(chain),
-      });
-    }
   }
-  return results.sort((a, b) => a.amount === b.amount
-    ? a.merchantName.localeCompare(b.merchantName, undefined, { sensitivity: 'accent' })
-    : b.amount - a.amount);
+  return results.sort((a,b) => monthlyEquivalent(b) - monthlyEquivalent(a) || a.merchantName.localeCompare(b.merchantName) || a.lastAt - b.lastAt);
 }
 
-/** The "/mo" rollup: monthly-ish cadences pass through, others are scaled. */
 export function monthlyEquivalent(item) {
-  const interval = item.intervalDays;
-  if (interval == null || (interval >= 25 && interval <= 35)) return item.amount;
-  return item.amount * (30.44 / Math.max(7, interval));
+  return item.amount * item.cycle.periods / 12;
 }
 
 /** The web app's rows as the iPhone's DerivedTransactionStore overload feeds them in. */
 export function subscriptionInputs(rows) {
-  return rows.filter(tx => !tx.transfer && !tx.excluded).map(tx => ({
+  return rows.filter(tx => !tx.deleted && !tx.transfer && !tx.excluded).map(tx => ({
+    id: tx.id, account: tx.account,
     at: tx.at ?? new Date(`${tx.date}T12:00:00`).getTime(), amount: (tx.signedCents ?? tx.cents) / 100,
     merchantName: tx.merchantName ?? tx.merchant, logo: tx.logo || '', isIncome: tx.income === true,
     category: tx.category === 'uncategorized' ? null : tx.category,

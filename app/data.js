@@ -77,6 +77,7 @@ export function normalizeSnapshot(profile, billing, payload) {
   const editableKeys = new Set(['candor_p2p_category_id', 'candor_atm_category_id', 'candor_include_investments', 'candor_trends_excluded_ids']);
   const settings = {
     categories: categoryRows,
+    recurring_overrides: rows(changes.recurring_overrides || []).filter(row => belongs(row, householdId)),
     merchant_rules: rows(changes.merchant_rules || []).filter(row => belongs(row, householdId)),
     transaction_rules: rows(changes.transaction_rules || []).filter(row => belongs(row, householdId)),
     user_preferences: (changes.user_preferences || []).filter(row => editableKeys.has(row.pref_key)),
@@ -106,6 +107,7 @@ export function normalizeSnapshot(profile, billing, payload) {
       uncategorized: !category,
       id: row.id, date: day(row.date), merchant: text(row.merchant_name) || 'Transaction',
       // Coming up reads the name and amount exactly as synced, as the iPhone does.
+      ...(row.plaid_item_id ? { account: text(row.plaid_item_id) } : {}),
       merchantName: text(row.merchant_name), signedCents: cents(row.amount), at: instant(row.date),
       cents: Math.abs(cents(row.amount)), category: category?.id || 'uncategorized',
       income: flag(row.is_income),

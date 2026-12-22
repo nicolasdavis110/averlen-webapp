@@ -17,7 +17,7 @@ async function check(browser,width,colorScheme,live) {
     return route.fulfill({path:path.join(root,url.pathname)});
   });
   try {
-    await page.goto(origin+(live?'/':'/preview/index.html'));
+    await page.goto(origin+(live?'/?plans':'/preview/index.html'));
     if(live) await page.click('#apple-signin');
     async function layout(name) {
       await page.waitForSelector(`html[data-page="${name}"] main .card`);
@@ -27,6 +27,36 @@ async function check(browser,width,colorScheme,live) {
     const go = name => page.click(`#navigation a[href="#${name}"]`);
     await layout('home');
     if (live) await page.selectOption('#month','2026-10');
+    if (live) {
+      const card = page.locator('.home-subscriptions');
+      assert.match(await card.innerText(), /\$24\.00\/mo/);
+      await card.click();
+      await page.locator('[data-subscription]').first().click();
+      await layout('activity');
+      assert.match(await page.innerText('#result-count'),/6 transactions.*Subscription charges/);
+      await page.click('.activity-scope a');
+      await layout('home');
+      await card.click();
+      await page.locator('[data-plan-edit]').first().click();
+      await page.selectOption('#plan-cycle','365');
+      await page.click('#subscription-editor .primary');
+      await page.waitForSelector('.subscriptions-summary');
+      assert.match(await card.innerText(), /\$13\.00\/mo/);
+      await page.locator('.plan-row').filter({hasText:'Yearly'}).locator('[data-plan-edit]').click();
+      await page.click('[value="hide"]');
+      await page.waitForSelector('.subscriptions-summary');
+      await page.click('#close-dialog');
+      assert.match(await card.innerText(), /\$12\.00\/mo/);
+    } else {
+      await page.click('.home-subscriptions');
+      await page.locator('[data-plan-edit]').first().click();
+      await page.selectOption('#plan-cycle','90');
+      await page.click('#subscription-editor .primary');
+      await page.getByText(/Quarterly ·/).first().waitFor();
+      await page.click('#close-dialog');
+      await page.reload();
+      await layout('home');
+    }
     await page.locator('.category-row').first().click();
     await layout('activity');
     await page.click('#search-dates');

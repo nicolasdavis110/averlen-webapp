@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeSnapshot } from '../app/data.js';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent, readChoice, cycles, advance } from './subscriptions.js';
 import { fixture, householdId } from '../app/test/fixtures.mjs';
 
 // Subscriptions is a port of RecurringDetector.detect on iOS. It was compared
@@ -55,4 +55,54 @@ test('synced rows: exact times, Bills & Utilities left out, transfers ignored', 
     categories: normalized.categories, referenceAt: Date.parse('2026-11-11T18:00:00Z'), skipCategoryIds: ['bills'],
   });
   assert.deepEqual(items.map(item => [item.merchantName, item.amount, item.categoryIcon]), [['Netflix', 15.49, 'tv.fill']]);
+});
+
+test('same-price household plans, subsequent renewals and one scoped dismissal', () => {
+  const rows = Array.from({length: 6}, (_,m) => [5,12].map(day =>
+    ({ id: 'tx-' + day + '-' + m, merchantName: 'Spotify', at: +new Date(2026,5+m,day,12), amount: 12 }))).flat();
+  const referenceAt = +new Date(2026,10,30);
+  const plans = detect(rows, { referenceAt });
+  assert.deepEqual(plans.map(p => monthlyEquivalent(p)), [12,12]);
+  const key = 'avp1:tx-5-4:30:20261105:123';
+  const kept = detect(rows, { referenceAt, dismissed: [key] });
+  assert.equal(kept.length,1);
+  assert.ok(kept[0].ids.every(id => id.startsWith('tx-12-')));
+  assert.equal(detect(rows, { referenceAt, manual: [key] })[0].nextAt, +new Date(2026,11,5));
+});
+test('missed renewals and unknown brands stay outside active totals', () => {
+  const weekly = [17,24,31,38,45].map(d => charge(d,'Spotify',12));
+  assert.equal(detect(weekly).length,0);
+  assert.equal(detect(weekly,{ includeReview:true })[0].status,'overdue');
+  assert.equal(detect(weekly,{ includeReview:true, incomplete:true })[0].status,'possible');
+  const repeat = name => [5,35,65,95].map(d => charge(d,name,15));
+  assert.equal(detect(repeat('Unlisted Space'),{ includeReview:true })[0].status,'possible');
+  assert.equal(detect(repeat('Verizon'),{ includeReview:true }).length,0);
+  assert.equal(detect([charge(8,'Audible',129),charge(373,'Audible',119)],{includeReview:true})[0].status,'possible');
+  assert.equal(detect([charge(2,'Spotify',10),charge(4,'Spotify',20)]).length,0);
+});
+test('calendar clamp, validation, manual activation and newest decision', () => {
+  const key = 'avp1:afab10fd-5ad0-48ad-9ebf-c29c8a9ceb07:365:20271101:123';
+  assert.equal(readChoice(key.replace('20271101','20270229')), null);
+  assert.equal(advance(+new Date(2024,0,31),cycles[2]), +new Date(2024,1,29));
+  assert.equal(advance(+new Date(2024,1,29),cycles[6]), +new Date(2025,1,28));
+  const rows = [charge(10,'Studio',120,{id:readChoice(key).anchor.toUpperCase(),category:'bills'})];
+  assert.equal(monthlyEquivalent(detect(rows,{manual:[key],skipCategoryIds:['bills']})[0]),10);
+  assert.equal(detect(rows,{manual:[key],dismissed:[key.replace(':123',':124')]}).length,0);
+});
+test('two overlapping accounts stay separate, a replaced card stays one plan', () => {
+  const repeat = (account,start) => [start,start+30,start+60,start+90].map(d => charge(d,'Spotify',15,{account,id:account+d}));
+  assert.equal(detect([...repeat('a',1),...repeat('b',1)]).length,2);
+  assert.equal(detect([...repeat('a',1),...repeat('b',121)]).length,1);
+});
+
+test('a few similar purchases among many are not review prompts', () => {
+  const visits = [4,34,64].map(d => charge(d,'Local Shop',12));
+  for (let i = 1; i <= 8; i++) visits.push(charge(i,'Local Shop',i));
+  assert.deepEqual(detect(visits, {includeReview:true}),[]);
+});
+test('one duplicate and a missed month do not create extra plans', () => {
+  const rows = [4,34,34,64,94,124,154].map(d => charge(d,'Netflix',15));
+  assert.equal(detect(rows)[0].ids.length,6);
+  const changed = [4,34,94,124,154,184].map(d => charge(d,'Spotify',d >= 94 ? 12 : 11));
+  assert.equal(detect(changed,{includeReview:true}).length,1);
 });
