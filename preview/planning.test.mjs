@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { swiftDate, parseRetirementPlan, retirementProjection, retirementEligibleBalance, demoRetirementPlan, parseLoans, loanResult, payoffScenario, debtPortfolio, parseOwnership, ownershipLens, RETIREMENT } from './planning.js';
+import { currentPlanning, retirementBalances, swiftDate, parseRetirementPlan, retirementProjection, retirementEligibleBalance, demoRetirementPlan, parseLoans, loanResult, payoffScenario, debtPortfolio, parseOwnership, ownershipLens, RETIREMENT } from './planning.js';
 
 // Inputs and outputs recorded by compiling the iPhone app's own
 // RetirementProjection.swift and DebtCalculator.swift (Swift JSON encoding).
@@ -11,7 +11,7 @@ const close = (actual, expected, label) => assert.ok(Math.abs(actual - expected)
 
 test('retirement projection matches the iPhone app', () => {
   for (const [i, c] of golden.plans.entries()) {
-    const result = retirementProjection(parseRetirementPlan(c.plan), c.balance);
+    const result = retirementProjection(parseRetirementPlan({disclaimerAcknowledgedAt:c.plan.updatedAt,...c.plan}), c.balance);
     close(result.projectedBalance, c.projected, `${i} projected`); close(result.requiredNestEgg, c.required, `${i} required`);
     close(result.gap, c.gap, `${i} gap`); assert.equal(result.status, c.status);
     assert.equal(result.laterRetirementAge, c.later); assert.equal(result.earlierRetirementAge, c.earlier);
@@ -51,7 +51,22 @@ test('retirement balance counts the same accounts as the app', () => {
     ],
     manualAccounts: [{ id: 'm1', asset: true, icon: 'chart.line.uptrend.xyaxis', cents: 10000 }, { id: 'm2', asset: true, icon: 'house.fill', cents: 99900 }],
   });
-  assert.equal(total, 1000 + 200 + 50 + 100);
+  assert.equal(total, 1000 + 500 + 50 + 100);
+});
+test('reject malformed inputs and surface liquidity, balance and annual review issues',()=>{
+  const raw=golden.plans[0].plan;
+  for(const patch of [{socialSecurity:undefined},{includesPartner:true},{realGrowthRateOverride:.5},{disclaimerAcknowledgedAt:null},
+    {socialSecurity:{custom:{startAge:55,annualAmount:1000}}}])assert.equal(parseRetirementPlan({...raw,...patch}),null);
+  const a={id:'CaseX',type:'investment',balance:100000};
+  assert.deepEqual(retirementBalances({...raw,accountOverrides:{casex:false}},{bankAccounts:[a,a]}),{total:100000,incomplete:true});
+  const kid={id:'413B5AB3-DF19-4831-B462-8F6A3F2C9C9F',currentAge:18,educationCost:120000};
+  const r=retirementProjection(parseRetirementPlan({...raw,currentAge:30,annualSalary:140000,contributionPercent:20,kids:[kid]}),0);
+  assert.deepEqual([r.status,r.firstUnfundedAge,r.unfundedAmount],['offTrack',30,120000]);
+  const date=swiftDate(raw.updatedAt), m=date.getFullYear()*12+date.getMonth();
+  const aged=currentPlanning({...raw,ageMonth:m,kids:[kid]},m+36);
+  assert.ok(aged.issue);
+  assert.equal(aged.plan.currentAge,raw.currentAge+3);
+  assert.equal(aged.plan.kids[0].currentAge,21);
 });
 test('ownership lens shows each partner their own side', () => {
   const split = parseOwnership({ isEnabled: true, mode: 'custom', anchorUserId: 'USER-A', defaultPercent: 70, perAccount: { 'acct-1': 40 } });
