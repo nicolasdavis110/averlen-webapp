@@ -35,6 +35,26 @@ function socialSecurity(value) {
 }
 export function parseRetirementPlan(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const money=n=>Number.isFinite(n) && n>=0 && n<=999999999.99;
+  const pct=n=>Number.isFinite(n) && n>=0 && n<=50;
+  const range=(n,a,b)=>Number.isInteger(n) && n>=a && n<=b;
+  const obj=v=>v && typeof v==='object' && !Array.isArray(v);
+  const ss=v=>obj(v) && Object.keys(v).length===1 &&
+    (obj(v.auto) || obj(v.disabled) || (obj(v.custom) && money(v.custom.annualAmount) && range(v.custom.startAge,62,70)));
+  const ages=(age,end)=>range(age,18,90) && end>age &&
+    (raw.mode==='fire'?range(end,40,55):raw.mode==='traditional' && range(end,55,75));
+  if(!ages(raw.currentAge,raw.targetRetirementAge) || !money(raw.annualSalary) || !pct(raw.contributionPercent) ||
+    !ss(raw.socialSecurity) || typeof raw.includesPartner!=='boolean' || typeof raw.stepUpContribution!=='boolean' ||
+    !money(raw.annualRaisePercent) || raw.annualRaisePercent>15 || !money(raw.targetAnnualSpending) ||
+    (raw.includesPartner && (!ages(raw.spouseCurrentAge,raw.spouseTargetRetirementAge) || !money(raw.spouseAnnualSalary) ||
+      !pct(raw.spouseContributionPercent) || (raw.spouseSocialSecurity!=null && !ss(raw.spouseSocialSecurity)))) ||
+    (raw.realGrowthRateOverride!=null && (!money(raw.realGrowthRateOverride) || raw.realGrowthRateOverride>.10)) ||
+    (raw.healthcareAnnualCostPerAdultOverride!=null && !money(raw.healthcareAnnualCostPerAdultOverride)) ||
+    !obj(raw.accountOverrides) || !Object.values(raw.accountOverrides).every(v=>typeof v==='boolean') ||
+    !Array.isArray(raw.kids) || !raw.kids.every(k=>obj(k) && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(k.id) &&
+      range(k.currentAge,0,25) && money(k.educationCost)) ||
+    !Number.isFinite(swiftDate(raw.updatedAt)?.getTime()) || !Number.isFinite(swiftDate(raw.disclaimerAcknowledgedAt)?.getTime()) ||
+    (raw.ageMonth!=null && !range(raw.ageMonth,24000,36000)) || (raw.bridgeCovered!=null && typeof raw.bridgeCovered!=='boolean')) return null;
   const plan = {
     mode: raw.mode === 'fire' ? 'fire' : 'traditional',
     currentAge: integer(raw.currentAge, NaN), targetRetirementAge: integer(raw.targetRetirementAge, NaN),
@@ -54,19 +74,45 @@ export function parseRetirementPlan(raw) {
   if (!(plan.currentAge >= 18 && plan.currentAge <= 90 && plan.targetRetirementAge > plan.currentAge && plan.targetRetirementAge <= 90 && plan.targetAnnualSpending > 0)) return null;
   return plan;
 }
-export const demoRetirementPlan = () => parseRetirementPlan({ mode: 'traditional', currentAge: 34, targetRetirementAge: 65, annualSalary: 85000, contributionPercent: 12, socialSecurity: { auto: {} }, includesPartner: false, annualRaisePercent: 3, stepUpContribution: true, targetAnnualSpending: 65000, kids: [], accountOverrides: {} });
+export const demoRetirementPlan = () => parseRetirementPlan({ updatedAt:800000000,disclaimerAcknowledgedAt:800000000,mode: 'traditional', currentAge: 34, targetRetirementAge: 65, annualSalary: 85000, contributionPercent: 12, socialSecurity: { auto: {} }, includesPartner: false, annualRaisePercent: 3, stepUpContribution: true, targetAnnualSpending: 65000, kids: [], accountOverrides: {} });
+
+export function currentPlanning(raw, now) {
+  const plan=parseRetirementPlan(raw);
+  if (!plan) return {plan:null};
+  const date=swiftDate(raw.updatedAt), updated=date.getFullYear()*12+date.getMonth();
+  const base=raw.ageMonth ?? updated;
+  const years=Math.max(0,Math.floor((now-base)/12));
+  plan.currentAge+=years;
+  if(plan.includesPartner)plan.spouseCurrentAge+=years;
+  for(const kid of plan.kids)kid.currentAge=Math.min(25,kid.currentAge+years);
+  let issue=null;
+  if(now-updated>=12 || updated>now || base>now || base<24000 || plan.currentAge>=plan.targetRetirementAge ||
+    (plan.includesPartner && plan.spouseCurrentAge>=plan.spouseTargetRetirementAge))
+    issue='Confirm current ages, savings, pay and remaining costs in the iPhone or iPad app.';
+  else if(plan.includesPartner && plan.targetRetirementAge-plan.currentAge!==plan.spouseTargetRetirementAge-plan.spouseCurrentAge && !raw.bridgeCovered)
+    issue='Confirm how you’ll cover costs between retirement dates in the iPhone or iPad app.';
+  return {plan,issue};
+}
 
 // Mirrors RetirementPlan.retirementEligibleBalance: investment accounts and
 // savings/HSA/money market by default, investment-icon manual assets, and any
 // per-account choice the user made in the app.
-export function retirementEligibleBalance(plan, { bankAccounts = [], manualAccounts = [] } = {}) {
-  let total = 0;
+export function retirementEligibleBalance(plan, accounts) { return retirementBalances(plan,accounts).total; }
+export function retirementBalances(plan, { bankAccounts = [], manualAccounts = [] } = {}) {
+  let total = 0, incomplete=false;
+  const seen=new Set();
+  const valid=(id,balance)=>{
+    if(seen.has(id) || !Number.isFinite(balance)){incomplete=true;return false;}
+    seen.add(id);return true;
+  };
   for (const account of bankAccounts) {
     if (account.type !== 'investment' && account.type !== 'depository') continue;
-    const override = lookup(plan.accountOverrides, account.id);
+    const override = Object.hasOwn(plan.accountOverrides,account.id) ? plan.accountOverrides[account.id] : undefined;
     const byDefault = account.type === 'investment' || ['savings', 'hsa', 'money market'].includes(String(account.subtype || '').toLowerCase());
     if (!(override ?? byDefault)) continue;
     if (account.currency && account.currency.trim().toUpperCase() !== 'USD') continue;
+    if (account.missingBalance) {incomplete=true;continue;}
+    if(!valid(account.id,account.balance))continue;
     if (Number.isFinite(account.balance) && account.balance > 0) total += account.balance;
   }
   for (const account of manualAccounts) {
@@ -74,9 +120,10 @@ export function retirementEligibleBalance(plan, { bankAccounts = [], manualAccou
     const override = lookup(plan.accountOverrides, account.id);
     if (!(override ?? account.icon === investmentIcon)) continue;
     const balance = account.cents / 100;
-    if (balance > 0) total += balance;
+    if (valid(account.id.toUpperCase(),balance) && balance>0) total+=balance;
   }
-  return total;
+  if(Object.entries(plan.accountOverrides).some(([id,on])=>on && !seen.has(id) && !manualAccounts.some(a=>a.asset && sameId(a.id,id)))) incomplete=true;
+  return {total,incomplete};
 }
 
 export function retirementProjection(plan, currentBalance) {
@@ -134,9 +181,18 @@ export function retirementProjection(plan, currentBalance) {
     + Math.max(0, plan.targetAnnualSpending - phase2Offset) * RETIREMENT.safeWithdrawalMultiplier / (1 + rate) ** (phase0 + phase1);
   const requiredNestEgg = spendingCapital + education + healthcare;
   const gap = projectedBalance - requiredNestEgg;
-  const status = gap > RETIREMENT.onTrackCushion ? 'onTrack' : gap > -RETIREMENT.onTrackCushion ? 'needsAttention' : 'offTrack';
+  let prior=0,firstUnfundedAge=null,unfundedAmount=0;
+  for(let year=0;year<jointYears;year++){
+    let due=plan.kids.reduce((n,k)=>n+(Math.max(0,18-k.currentAge)===year?k.educationCost:0),0);
+    if(year>=primaryYears && plan.currentAge+year<65)due+=plan.healthcareCost;
+    if(spouseAge!=null && year>=spouseYears && spouseAge+year<65)due+=plan.healthcareCost;
+    const missing=prior+due-points[year].balance;
+    if(missing>1e-6){firstUnfundedAge=plan.currentAge+year;unfundedAmount=missing;break;}
+    prior=(prior+due)*(1+r);
+  }
+  const status = firstUnfundedAge!=null ? 'offTrack' : gap > RETIREMENT.onTrackCushion ? 'onTrack' : gap > -RETIREMENT.onTrackCushion ? 'needsAttention' : 'offTrack';
   return {
-    projectedBalance: Math.max(0, projectedBalance), requiredNestEgg: Math.max(0, requiredNestEgg), gap, status,
+    projectedBalance: Math.max(0, projectedBalance), requiredNestEgg: Math.max(0, requiredNestEgg), gap, status, firstUnfundedAge, unfundedAmount,
     yearsToRetirement: jointYears, earlierRetirementAge, laterRetirementAge: plan.currentAge + jointYears, points,
     breakdown: {
       currentBalance: Math.max(0, currentBalanceFV), contributions: Math.max(0, projectedBalance - currentBalanceFV),
