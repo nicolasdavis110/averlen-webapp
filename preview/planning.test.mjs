@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { currentPlanning, retirementBalances, swiftDate, parseRetirementPlan, retirementProjection, retirementEligibleBalance, demoRetirementPlan, parseLoans, loanResult, payoffScenario, debtPortfolio, parseOwnership, ownershipLens, RETIREMENT } from './planning.js';
 
+// Swift fixtures. Student history begins at the dated balance in build 92.
 // Inputs and outputs recorded by compiling the iPhone app's own
 // RetirementProjection.swift and DebtCalculator.swift (Swift JSON encoding).
 const golden = JSON.parse(readFileSync(new URL('./planning.fixtures.json', import.meta.url), 'utf8'));

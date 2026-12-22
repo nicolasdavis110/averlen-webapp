@@ -74,7 +74,7 @@ export function normalizeSnapshot(profile, billing, payload) {
   const trendExcludedIds = new Set(trendExclusions.map(id => String(id).toLowerCase()));
   const includeInvestments = preferences.get('candor_include_investments') === true;
   const purges = new Set(rows(changes.transaction_purges || []).map(row => row.id));
-  const editableKeys = new Set(['candor_retirement_income_v1', 'candor_p2p_category_id', 'candor_atm_category_id', 'candor_include_investments', 'candor_trends_excluded_ids']);
+  const editableKeys = new Set(['candor_debt_loans', 'candor_retirement_income_v1', 'candor_p2p_category_id', 'candor_atm_category_id', 'candor_include_investments', 'candor_trends_excluded_ids']);
   const settings = {
     categories: categoryRows,
     recurring_overrides: rows(changes.recurring_overrides || []).filter(row => belongs(row, householdId)),

@@ -499,6 +499,19 @@ b.status-onTrack { color: var(--green); } b.status-needsAttention { color: var(-
 .loan-card { border: 1px solid var(--line); border-radius: 12px; padding: 6px 18px 14px; margin-top: 16px; }
 .loan-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0 6px; }
 .loan-head small { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; }
+.debt-tools { margin-block:16px; }
+.debt-tools summary { color:var(--green); font-weight:600; font-size:14px; cursor:pointer; padding-block:10px; }
+.debt-editor { display:grid; gap:12px; margin-block:12px; }
+.debt-editor .form-field { margin:0; min-width:0; font-size:13px; }
+.debt-editor input, .debt-editor select { display:block; width:100%; min-width:0; margin-top:6px; }
+.debt-editor [hidden] { display:none; }
+.debt-editor .form-grid:has(> [hidden]) { grid-template-columns:minmax(0,1fr); }
+.debt-editor .form-field { margin-bottom:0; }
+.debt-editor .success-note { font-size:13px; line-height:1.6; }
+.debt-editor .note, .debt-editor .form-error { margin:0; }
+.debt-editor .form-error:empty { display:none; }
+.loan-card, .loan-head > div { min-width:0; overflow-wrap:anywhere; }
+.loan-card .definition strong { text-align:right; }
 .loan-card .success-note { margin-top: 10px; }
 .debt-stats { margin-top: 6px; }
 .inline-form { display: flex; align-items: flex-end; gap: 12px; margin-top: 18px; }
