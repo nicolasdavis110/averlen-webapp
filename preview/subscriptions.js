@@ -2,7 +2,7 @@
 // the input rules from its DerivedTransactionStore overload. Keep the two in
 // step. Unlike Coming up, this works on exact moments, not calendar days: the
 // iPhone measures gaps with timeIntervalSince, so a gap can be 30.96 days.
-import { normalizeMerchant, legacyMerchantKey, subscriptionMatch } from './money-ahead.js?v=06c7b69878';
+import { normalizeMerchant, legacyMerchantKey, subscriptionMatch } from './money-ahead.js?v=a553360b39';
 
 const DAY = 86400000;
 const gapDays = (newer, older) => (newer.at - older.at) / DAY;
@@ -136,7 +136,7 @@ const isMixed = key => /apple[./ ]*(?:com[./ ]*)?bill|google[ *]+play|amazon fre
 const isBill = key => /\b(?:insurance|mortgage|utilities|electric|wireless|verizon|t[ -]?mobile|xfinity|comcast|spectrum internet|at&t|geico|state farm|allstate|progressive|phone bill|rent payment|water bill)\b/.test(key);
 
 export function detectSubscriptions(transactions, { categories = [], referenceAt, dismissed = [], manual = [],
-  skipCategoryIds = [], includeReview = false, incomplete = false }) {
+  skipCategoryIds = [], includeReview = false, incomplete = false, onPlan }) {
   const no = new Set(dismissed), yes = new Set(manual), skip = new Set(skipCategoryIds);
   const cats = new Map(categories.map(cat => [cat.id, cat]));
   const overrides = new Map();
@@ -171,6 +171,7 @@ export function detectSubscriptions(transactions, { categories = [], referenceAt
         if (days.size >= 5 && days.size + 1 === chain.length && explicit.length <= 1) {
           return [[...days.values()].map(day => day.find(choiceOf) || day.sort((a,b) => b.at - a.at || String(a.id).localeCompare(String(b.id)))[0])];
         }
+        if (days.size >= 3 && !explicit.length && match !== 'none' && hasExactPrice(chain)) return [chain];
         return explicit.map(row => [row]);
       });
       if (match === 'guaranteed' && !scoped && !annualPair && chains.length && chains.every(c => c.length === 1) && account.length >= 2) {
@@ -181,6 +182,7 @@ export function detectSubscriptions(transactions, { categories = [], referenceAt
       for (const chain of chains) {
         const latest = chain[0], cat = cats.get(latest.category);
         const choice = chain.map(r => choiceOf(r)).filter(Boolean).sort((a,b) => b.revision - a.revision)[0];
+        if (choice) onPlan?.(chain, choice, nextRenewal(latest, choice.cycle, choice));
         const fixed = skip.has(latest.category) || ['housing','debt','childcare','bills_utilities'].includes(cat?.slug);
         if (choice?.hidden || (!choice && (blocked || (!marked && (bill || fixed))))) continue;
         const legacy = marked && !found, median = medianGapDays(chain);
@@ -190,10 +192,14 @@ export function detectSubscriptions(transactions, { categories = [], referenceAt
         const steady = regular && new Set(chain.map(r => midnight(r.at))).size === chain.length &&
           (months >= 2 || (chain.length >= 3 && inferred.value === 7));
         const long = isLongCycle(chain), supported = !accepted || (chain.length >= (mixed ? 4 : 3) && !long);
-        const confident = choice || (legacy && rows.length === 1) || (steady && (match !== 'none' || legacy) &&
-          supported && (!long || hasExactPrice(chain)) && !(mixed && chain.length < 3));
+        // A shifted first-of-month posting can join two monthly plans into a false fortnight.
+        const clustered = chain.filter(r => [1, 15].includes(new Date(r.at).getDate())).length;
+        const ambiguous = !choice && (new Set(chain.map(r=>midnight(r.at))).size < chain.length ||
+          (inferred?.value===14 && chain.length>=6 && clustered*4>=chain.length*3));
+        const confident = choice || (!ambiguous && ( (legacy && rows.length === 1) || (steady && (match !== 'none' || legacy) &&
+          supported && (!long || hasExactPrice(chain)) && !(mixed && chain.length < 3))));
         const unknown = steady && chain.length >= 3 && chain.length * 3 >= account.length * 2 && hasExactPrice(chain);
-        const plausible = legacy || (match === 'none' ? unknown : steady) ||
+        const plausible = (ambiguous && match !== 'none') || legacy || (match === 'none' ? unknown : steady) ||
           (match === 'guaranteed' && chain.length >= 2 && months >= 2);
         if (!confident && !(includeReview && plausible)) continue;
         const cycle = inferred || cycles[2], nextAt = nextRenewal(latest, cycle, choice);
@@ -209,7 +215,7 @@ export function detectSubscriptions(transactions, { categories = [], referenceAt
           accepted = true;
         } else {
           status = 'possible';
-          reason = steady ? chain.length + ' similar charges' : 'Verify the billing frequency';
+          reason = ambiguous ? 'Check for duplicate charges or separate plans' : steady ? chain.length + ' similar charges' : 'Verify the billing frequency';
         }
         found = true;
         results.push({ id: latest.id, ids: chain.map(r => r.id), amount: latest.amount, lastAt: latest.at,
@@ -233,4 +239,26 @@ export function subscriptionInputs(rows) {
     merchantName: tx.merchantName ?? tx.merchant, logo: tx.logo || '', isIncome: tx.income === true,
     category: tx.category === 'uncategorized' ? null : tx.category,
   }));
+}
+
+// Resolve the same latest per-plan decision as the subscription list, before
+// the general bill detector has a chance to combine two sibling schedules.
+export function planForecast(inputs, preferences, referenceAt) {
+  const claimed = new Set(), events = [];
+  const keys = [...(preferences.dismissed || []), ...(preferences.manual || [])];
+  if (!keys.some(k => k.startsWith('avp1:'))) return {claimed, events};
+  const today = midnight(referenceAt), end = addDays(today, 30);
+  detectSubscriptions(inputs, { ...preferences, referenceAt, onPlan(chain, choice, next) {
+    const ids = chain.map(tx=>tx.id);
+    ids.forEach(id=>claimed.add(id));
+    const {cycle} = choice;
+    if (choice.hidden || next < addDays(today,-cycle.grace)) return;
+    for (let n=0; n<=7; n++) {
+      const at = n ? advance(next,cycle,n) : next;
+      if (at>=end) break;
+      if (at>=today) events.push({id:`plan|${chain[0].id}|${n}`, merchant:chain[0].merchantName,
+        at, amount:chain[0].amount, isIncome:false, isAnnual:cycle.value===365, transactionIDs:ids});
+    }
+  }});
+  return {claimed, events};
 }

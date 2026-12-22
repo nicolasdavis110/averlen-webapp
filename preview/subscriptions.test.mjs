@@ -106,3 +106,25 @@ test('one duplicate and a missed month do not create extra plans', () => {
   const changed = [4,34,94,124,154,184].map(d => charge(d,'Spotify',d >= 94 ? 12 : 11));
   assert.equal(detect(changed,{includeReview:true}).length,1);
 });
+
+
+import {planForecast} from './subscriptions.js';
+test('Coming up honors plan dismissal and rescheduling without claiming its sibling',()=>{
+  const rows=[8,9,10,11,12].flatMap(m=>[5,15].map(day=>({id:'id'+m+'-'+day,
+    at:+new Date(2026,m-1,day,12),merchantName:'Netflix',amount:15.49,account:'one'})));
+  const now=+new Date(2026,11,22),key='avp1:id12-5:30:20270112:1';
+  const hidden=planForecast(rows,{dismissed:[key]},now);
+  assert.equal(hidden.claimed.size,5);
+  assert.equal(hidden.claimed.has('id12-15'),false);
+  assert.deepEqual(hidden.events,[]);
+  const edited=planForecast(rows,{manual:[key]},now);
+  assert.deepEqual(edited.events.map(e=>e.at),[+new Date(2027,0,12)]);
+});
+test('ambiguous same-day pairs, a duplicate and shifted monthly plans need review',()=>{
+  const detectDays=days=>detectSubscriptions(days.map((md,id)=>({id,merchantName:'Netflix',amount:15.49,
+    at:+new Date(2026,Math.floor(md/100)-1,md%100,12),account:'one'})),{referenceAt:+new Date(2026,11,22),includeReview:true});
+  for (const dates of [[805,805,905,905,1005,1005,1105,1105,1205,1205],[905,1005,1105,1105,1205],[801,815,901,915,1001,1015,1031,1115,1201,1215]]) {
+    assert.deepEqual(detectDays(dates).map(x=>x.status),['possible']);
+  }
+  assert.equal(detectDays([910,924,1008,1022,1105,1119,1203,1217])[0].status,'active');
+});

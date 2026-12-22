@@ -248,7 +248,7 @@ export function resolveLoans(loans, accounts, asOf) {
     if (matches.length===1 && !a.missingBalance && a.currency==='USD' && Number.isFinite(a.balance) &&
         Math.abs(a.balance)<=2*l.originalPrincipal && (l.followBank===true || a.balance===0) && asOf && loanDay(asOf)>=(l.balanceDay || 0))
       return {...l,currentBalanceOverride:Math.abs(a.balance),balanceDay:loanDay(asOf)};
-    return {...l,reviewReason:l.followBank==null ? 'Review older loan terms and balance in Edit.' : 'Refresh the USD balance or enter it in Edit.'};
+    return {...l,reviewReason:l.followBank==null ? 'Review older loan terms and balance in Edit.' : 'Bank unavailable. Estimates are paused until you refresh or choose a manual balance.'};
   });
 }
 export function addMonthsTo(date, months) {
@@ -386,4 +386,23 @@ export function ownershipLens(split, currentUserId) {
     return perspective(anchor);
   };
   return { active, percentFor, defaultPercent: active ? perspective(clampPercent(split.defaultPercent)) : 100, label: !active ? 'Your share' : split.mode === 'even' ? '50% share' : 'Custom share' };
+}
+
+
+// All loans share one settings version. Compare saved records, never resolved
+// bank projections. Concurrent edits to the same ID require a human choice.
+export function mergeLoanEdits(base, local, remote) {
+  const index = rows => new Map(rows.map(row=>[row.id.toLowerCase(),row]));
+  if (![base,local,remote].every(rows=>Array.isArray(rows) && parseLoans(rows).length===rows.length)) return null;
+  const same = (a,b) => a===b || (!!a && !!b &&
+    [...new Set([...Object.keys(a),...Object.keys(b)])].every(k=>a[k]===b[k]));
+  const original=index(base), mine=index(local), merged=index(remote);
+  for (const id of new Set([...original.keys(), ...mine.keys()])) {
+    const old=original.get(id), draft=mine.get(id), saved=merged.get(id);
+    if (same(old,draft) || same(saved,draft)) continue;
+    if (!same(old,saved)) return null;
+    if (draft) merged.set(id,draft); else merged.delete(id);
+  }
+  const rows=[...merged.values()], accounts=rows.map(r=>r.connectedAccountId).filter(Boolean);
+  return new Set(accounts).size===accounts.length ? rows : null;
 }

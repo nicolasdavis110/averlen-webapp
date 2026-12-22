@@ -1,6 +1,7 @@
-import { MAX_HISTORY } from '../preview/conversation.js?v=06c7b69878';
-import { createIdleGuard } from './idle.js?v=06c7b69878';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=06c7b69878';
+import { mergeLoanEdits } from '../preview/planning.js?v=a553360b39';
+import { MAX_HISTORY } from '../preview/conversation.js?v=a553360b39';
+import { createIdleGuard } from './idle.js?v=a553360b39';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=a553360b39';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -430,8 +431,24 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         } else {
           const sent = Object.values(changes).flat();
           const providerPurge = sent.some(item => item.purge_protocol === 2);
-          const result = await request(providerPurge ? '/api/sync/provider-purges' : '/api/sync/push', { context, method: 'POST',
+          let result = await request(providerPurge ? '/api/sync/provider-purges' : '/api/sync/push', { context, method: 'POST',
             body: { device_id: device, expected_household_id: expected.householdId, changes } });
+          // Retry a disjoint loan edit once, against the actual household row.
+          // A second race, same-loan changes or a malformed list stop the save.
+          const edit=sent[0], rejection=result.rejected?.[0], server=rejection?.server_version;
+          if (sent.length===1 && changes.user_preferences?.[0]===edit && edit?.op==='upsert' &&
+              edit.data?.pref_key==='candor_debt_loans' && result.accepted?.length===0 &&
+              result.rejected?.length===1 && rejection.id===edit.id && rejection.reason==='stale_version' &&
+              server?.pref_key===edit.data.pref_key && server.household_id===expected.householdId &&
+              !server.is_deleted && Number.isSafeInteger(Number(server.version)) && Number(server.version)>edit.base_version) {
+            const merged=mergeLoanEdits(expected.plans.loans ?? [],edit.data.pref_value.v,server.pref_value?.v);
+            if (merged) {
+              assertCurrent(context);
+              const update={...edit,base_version:Number(server.version),data:{...edit.data,pref_value:{v:merged}}};
+              result=await request('/api/sync/push',{context,method:'POST',body:{device_id:device,
+                expected_household_id:expected.householdId,changes:{user_preferences:[update]}}});
+            }
+          }
           if (!Array.isArray(result.rejected) || result.rejected.length || !Array.isArray(result.accepted) || result.accepted.length !== sent.length ||
               !sent.every(item => result.accepted.some(ack => ack.id === item.id && ack.op === item.op && (!item.purge || ack.purged === true) &&
                 (!providerPurge || (result.provider_purge_protocol === 2 && ack.provider_purge_confirmed === true))))) {

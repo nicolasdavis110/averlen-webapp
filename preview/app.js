@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=06c7b69878';
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=06c7b69878';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=06c7b69878';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=06c7b69878';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=06c7b69878';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=06c7b69878';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=06c7b69878';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=a553360b39';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=a553360b39';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=a553360b39';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=a553360b39';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=a553360b39';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=a553360b39';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=a553360b39';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=06c7b69878';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=a553360b39';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -177,9 +177,14 @@ let comingUpCache = { key: '', report: null };
 function comingUpReport() {
   const live = state.liveData;
   const key = [asOf, rows.length, live ? live.householdId : 'sample', rows.map(row => row.category).join()].join('|');
-  if (comingUpCache.key === key && comingUpCache.liveData === live) return comingUpCache.report;
-  const inputs = moneyAheadInputs(webTransactions(rows, { categoryOf: id => categories.find(cat => cat.id === id), flowOf }), live?.plans?.recurring || {});
+  if (live && comingUpCache.key === key && comingUpCache.liveData === live) return comingUpCache.report;
+  const decisions = live ? live.plans?.recurring || {} : samplePlans;
+  const {claimed, events} = planForecast(subscriptionInputs(rows), decisions, Date.now());
+  const inputs = moneyAheadInputs(webTransactions(rows.filter(row=>!claimed.has(row.id)),
+    { categoryOf: id => categories.find(cat => cat.id === id), flowOf }), decisions);
   const report = moneyAhead(inputs, dayNumber(asOf));
+  for (const {at,...event} of events) report.events.push({...event, date:dayNumber(localDateKey(new Date(at)))});
+  report.events.sort((a,b)=>a.date-b.date);
   comingUpCache = { key, liveData: live, report };
   return report;
 }
@@ -1613,8 +1618,10 @@ async function saveLoanEdit(form,live,index,patch) {
     }
     if (state.route==='wealth') { wealth(); showDebt(); }
     announce('Saved to Debt Payoff.');
-  } catch {
-    status.textContent='Unable to confirm the save. Refresh and check your household loans before retrying.';
+  } catch (error) {
+    status.textContent=error?.code==='SAVE_CONFLICT'
+      ? 'Your household loans changed. Your edits are still here. Review the latest version before saving again.'
+      : 'Unable to confirm the save. Refresh and check your household loans before retrying.';
   } finally {
     close.disabled=false; delete dialog.dataset.busy; controls.forEach(c=>c.disabled=false);
   }
@@ -1622,7 +1629,11 @@ async function saveLoanEdit(form,live,index,patch) {
 
 function editLoan(live,index,l) {
   const bank=live?.bankAccounts.find(a=>a.id===l?.connectedAccountId && a.type==='loan');
-  const available=bank && !bank.missingBalance && bank.currency==='USD' && live.bankReadAt;
+  const available=bank && !bank.missingBalance && bank.currency==='USD' && live.bankReadAt &&
+    Number.isFinite(bank.balance) && Math.abs(bank.balance)<=2*l.originalPrincipal &&
+    loanDay(new Date(live.bankReadAt))>=(l.balanceDay || 0) &&
+    live.bankAccounts.filter(a=>a.id===l.connectedAccountId && a.type==='loan').length===1;
+  const needsBank=l?.connectedAccountId && l.followBank!==false && !available;
   const start=l?.startDate || today;
   const stamp=loanDate(l?.balanceDay) || today;
   const originalDue=loanDate(l?.dueDay);
@@ -1636,6 +1647,8 @@ function editLoan(live,index,l) {
     ${debtField('start','Start date',localDateKey(start),'date',`required max="${asOf}"`)}</div>
     ${debtField('payment','Monthly principal and interest ($)',l?.monthlyPayment || '')}
     <p class="note">Exclude fees, taxes and insurance. Leave blank to estimate the standard payment from the full term and loan rate.</p>
+    ${needsBank?`<p class="note">Bank unavailable. Your last saved balance is below. Refresh to continue following the bank, or switch to manual tracking.</p>
+      <label class="toggle-row"><input type="checkbox" name="manual">Switch to a manual balance</label>`:''}
     ${available?`<label class="toggle-row"><input type="checkbox" name="follow" ${l.followBank?'checked':''}>Use the latest bank balance</label>`:''}
     ${l?.currentBalanceOverride!=null && !l.balanceDay ? '<p class="note">This balance has no date. Check the amount and date before saving.</p>' : ''}
     <div class="form-grid">${debtField('balance','Current balance ($)',l?.currentBalanceOverride ?? '')}
@@ -1649,15 +1662,18 @@ function editLoan(live,index,l) {
   const form=dialog.querySelector('#debt-edit'), f=form.elements;
   form.querySelector('[data-back]').onclick=showDebt;
   function syncBank() {
-    f.balance.disabled=f.asof.disabled=!!f.follow?.checked;
+    f.balance.disabled=f.asof.disabled=!!f.follow?.checked || (needsBank && !f.manual?.checked);
     if (f.follow?.checked) {
       f.balance.value=Math.abs(bank.balance); f.asof.value=localDateKey(new Date(live.bankReadAt));
     }
   }
-  if (f.follow) { f.follow.onchange=syncBank; syncBank(); }
+  if (f.follow) f.follow.onchange=syncBank;
+  if (f.manual) f.manual.onchange=syncBank;
+  syncBank();
   form.onsubmit=async event=>{
     event.preventDefault();
     const error=msg=>form.querySelector('[role=alert]').textContent=msg;
+    if (needsBank && !f.manual?.checked) return error('No changes saved. Refresh the bank or explicitly switch to manual tracking.');
     const balance=f.balance.value==='' ? null : Number(f.balance.value), principal=Number(f.principal.value);
     const start=dateFromInput(f.start.value), stamp=dateFromInput(f.asof.value), due=dateFromInput(f.due.value);
     if (!f.title.value.trim() || principal<=0 || !start || !loanDate(loanDay(start))) return error('Check the name, loan amount and date.');
@@ -1667,7 +1683,7 @@ function editLoan(live,index,l) {
     if (due && (balance==null || (balance>0 && due<=stamp))) return error('Enter a balance and a payment date after the balance date.');
     const patch={name:f.title.value.trim(),kind:f.kind.value,originalPrincipal:principal,termMonths:Number(f.term.value),
       annualInterestRate:Number(f.rate.value),monthlyPayment:Number(f.payment.value),startDate:swiftTime(start),startDay:loanDay(start),
-      currentBalanceOverride:balance,balanceDay:balance==null?null:loanDay(stamp),dueDay:due && balance>0?loanDay(upcoming && loanDay(due)===loanDay(upcoming) ? originalDue : due):null,followBank:!!f.follow?.checked};
+      currentBalanceOverride:balance,balanceDay:balance==null?null:loanDay(stamp),dueDay:due && balance>0?loanDay(upcoming && loanDay(due)===loanDay(upcoming) ? originalDue : due):null,followBank:f.manual?.checked ? false : (f.follow?.checked ?? l?.followBank ?? false)};
     if (!l) Object.assign(patch,{id:crypto.randomUUID().toUpperCase(),createdAt:swiftTime(new Date())});
     await saveLoanEdit(form,live,index,patch);
   };
@@ -1686,11 +1702,11 @@ function showDebt() {
     const head=`<div class="loan-head"><div><strong>${esc(l.name)}</strong><small>${loanKindName(l.kind)} · ${l.annualInterestRate}% interest</small></div><strong>${amount}</strong></div>`;
     if (b.review || b.isPaidOff) return `<section class="loan-card">${head}<p class="subtle">${esc(b.review || 'Paid off')}</p>${edit}</section>`;
     const status=b.neverPaysOff ? 'Payment must exceed monthly interest' : b.horizonExceeded ? 'Beyond 100 years' : monthYear(b.payoffDate);
-    const stamp=loanDate(l.balanceDay), goal=loanDate(l.targetDay) || addMonthsTo(today,60);
+    const stamp=loanDate(l.balanceDay), goal=loanDate(l.targetDay);
     const x=l.savedExtraMonthlyPayment || 0, y=l.savedLumpSumPayment || 0;
     const mode=l.comparison || (y ? (x ? 'choose':'once') : 'monthly');
     return `<section class="loan-card">${head}
-      <small class="subtle">${stamp ? `${l.followBank?'Bank':'Entered'} balance as of ${debtDate(stamp)} · later payments estimated` : 'Estimated from original schedule'}</small>
+      <small class="subtle">${stamp ? `${l.followBank?'Bank balance retrieved':'Entered balance as of'} ${debtDate(stamp)} · later payments estimated${l.followBank ? '. Recent payments may still be pending.' : ''}` : 'Estimated from original schedule'}</small>
       ${debtLine(b.usedComputedPayment?'Est. monthly payment':'Monthly payment',debtMoney(b.payment))}
       ${debtLine('Next payment',debtDate(addMonthsTo(b.anchor,b.nextIndex)))}
       ${debtLine('Payoff',status)}
@@ -1703,7 +1719,7 @@ function showDebt() {
       <div class="form-grid">${debtField('extra','Extra per month ($)',x||'') }${debtField('lump','Pay now ($)',y||'')}</div>
       <button type="button" class="button" data-full>Try full payoff</button>
       <div class="success-note" data-impact aria-live="polite"></div>
-      ${debtField('goal','When do you want to be debt-free?',localDateKey(goal<today?addMonthsTo(today,60):goal),'date',`min="${asOf}" required`)}
+      ${debtField('goal','Payoff date (optional)',goal ? localDateKey(goal) : '','date',`min="${asOf}"`)}
       <div data-target aria-live="polite"></div><button type="button" class="button" data-use>Try this payment</button>
       <p class="form-error" role="alert"></p>
       ${editable ? '<button class="button primary" type="submit">Save comparison</button>':''}
@@ -1731,8 +1747,8 @@ function showDebt() {
       f.lump.disabled=f.lump.parentNode.hidden=full.hidden=!['once','both'].includes(mode);
       const extra=f.extra.disabled?0:Number(f.extra.value), lump=f.lump.disabled?0:Math.min(b.currentBalance,Number(f.lump.value));
       const s=payoffScenario(b,{extraMonthly:extra,lumpSum:lump},today);
-      const goal=dateFromInput(f.goal.value), payment=targetPayment(b,goal);
-      target.innerHTML=payment==null?'Choose a date from the next payment through 100 years.':
+      const goal=dateFromInput(f.goal.value), payment=goal ? targetPayment(b,goal) : null;
+      target.innerHTML=!f.goal.value?'':payment==null?'Choose a date from the next payment through 100 years.':
         debtLine('Monthly payment needed',debtMoney(payment))+'<small>From the next payment, without a lump sum.</small>';
       use.hidden=payment==null || payment<=b.payment;
       use.onclick=()=>{ f.mode.value='monthly'; f.extra.value=(Math.ceil((payment-b.payment)*100)/100).toFixed(2); update(); };
@@ -1743,8 +1759,9 @@ function showDebt() {
          s.months?`Paid off by ${monthYear(s.payoffDate)}`:'Paid off today',
          s.comparable ? `${s.monthsSaved} month${s.monthsSaved===1?'':'s'} sooner · ${debtMoney(s.interestSaved)} less interest` : `${debtMoney(s.interest)} estimated interest`].filter(Boolean).join(' · ');
       const save=form.querySelector('.primary');
-      if (save) save.disabled=!valid || payment==null;
-      return valid && goal && payment!=null ? {comparison:mode,savedExtraMonthlyPayment:extra,savedLumpSumPayment:Math.ceil(lump*100-1e-8)/100,targetDay:loanDay(goal)} : null;
+      const canSave=valid && (!f.goal.value || payment!=null);
+      if (save) save.disabled=!canSave;
+      return canSave ? {comparison:mode,savedExtraMonthlyPayment:extra,savedLumpSumPayment:Math.ceil(lump*100-1e-8)/100,targetDay:goal ? loanDay(goal) : null} : null;
     }
     full.onclick=()=>{ f.lump.value=(Math.ceil(b.currentBalance*100-1e-8)/100).toFixed(2); update(); };
     form.oninput=update;

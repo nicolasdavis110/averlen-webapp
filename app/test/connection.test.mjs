@@ -548,3 +548,33 @@ test('planning shortcuts accept only supported steps on successful answers', asy
   assert.equal(await read(), undefined);
   connection.dispose();
 });
+
+
+test('loan conflict retries disjoint edits once and rejects same-loan conflicts',async()=>{
+  const pref_key='candor_debt_loans',id='11111111-1111-4111-8111-111111111111';
+  const car={id:'22222222-2222-4222-8222-222222222222',name:'Car',kind:'auto',originalPrincipal:20000,annualInterestRate:5,
+    termMonths:60,monthlyPayment:500,startDate:0,createdAt:0,updatedAt:0};
+  const boat={...car,id:'33333333-3333-4333-8333-333333333333',name:'Boat',monthlyPayment:200};
+  for (const clash of [false,true]) {
+    const data=fixture(), household_id=data.profile.household.id;
+    const base={id,household_id,pref_key,pref_value:{v:[car,boat]},version:1};
+    data.payload.changes.user_preferences=[base];
+    const remote={...base,version:2,pref_value:{v:[clash?{...car,name:'changed'}:car,{...boat,monthlyPayment:250}]}};
+    let count=0;
+    data.settingsPush=body=>{
+      count++;
+      const [row]=body.changes.user_preferences;
+      if (count===1) return {accepted:[],rejected:[{id,reason:'stale_version',server_version:remote}]};
+      assert.equal(row.base_version,2);
+      assert.deepEqual(row.data.pref_value.v.map(l=>l.monthlyPayment),[600,250]);
+      data.payload.changes.user_preferences=[{...base,version:3,pref_value:row.data.pref_value}];
+      return {accepted:[{id,op:'upsert',version:3}],rejected:[]};
+    };
+    const {events,connection}=await setup(data);
+    const row={id,op:'upsert',base_version:1,data:{pref_key,pref_value:{v:[{...car,monthlyPayment:600},boat]}}};
+    const save=connection.saveSettings(events.at(-1).data,{changes:{user_preferences:[row]}});
+    if (clash) await assert.rejects(save,e=>e.code==='SAVE_CONFLICT'); else await save;
+    assert.equal(count,clash ? 1 : 2);
+    connection.dispose();
+  }
+});
