@@ -12,14 +12,19 @@ if (location.search === '?escape-test') {
   data.payload.changes.transactions[0].merchant_name = '<em>Example market</em>';
 }
 data.payload.changes.transactions.push({ ...data.payload.changes.transactions[0], id: 'test-transfer', merchant_name: 'Example savings transfer', amount: '500.00', is_internal_transfer: true });
-if (location.search === '?plans') {
+if (['?plans', '?reviews'].includes(location.search)) {
   const changes = data.payload.changes;
   changes.recurring_overrides = [];
   for (let month = 5; month <= 10; month++) for (const day of [5,12]) {
     changes.transactions.push({ ...changes.transactions[0], id: `00000000-0000-4000-8000-${String(month * 100 + day).padStart(12,'0')}`,
       merchant_name: 'Spotify', amount: 12, date: new Date(2026,month-1,day,12).toISOString() });
   }
-  data.settingsPush = request => {
+  if (location.search === '?reviews') {
+    for (const month of [10,11,12]) changes.transactions.push({ ...changes.transactions[0],
+      id: `00000000-0000-4000-8000-0000000000${month}`, merchant_name: 'Corner Gym',
+      amount: 30, date: new Date(2026,month-1,10,12).toISOString() });
+  }
+  data.settingsPush = async request => {
     if (request.changes.user_preferences && request.expected_household_id === data.profile.household.id) {
       const [edit] = request.changes.user_preferences;
       const key = 'candor_retirement_income_v1';
@@ -32,6 +37,11 @@ if (location.search === '?plans') {
     }
     const edits = request.changes.recurring_overrides;
     if (!edits || request.expected_household_id !== data.profile.household.id) throw Error('Unexpected settings');
+    if (location.search === '?reviews') {
+      const accept = await new Promise(resolve => { globalThis.__qaFinishReview = resolve; });
+      delete globalThis.__qaFinishReview;
+      if (!accept) return { accepted: [], rejected: edits };
+    }
     for (const edit of edits) {
       const index = changes.recurring_overrides.findIndex(row => row.id === edit.id);
       if (edit.op === 'delete' && index >= 0 && edit.base_version === 1) changes.recurring_overrides.splice(index,1);
@@ -39,7 +49,7 @@ if (location.search === '?plans') {
         changes.recurring_overrides.push({ ...edit.data, household_id: data.profile.household.id, version: 1 });
       else throw Error('Unexpected override');
     }
-    return { accepted: edits, rejected: [] };
+    return { accepted: edits.map(({ id, op, base_version }) => ({ id, op, version: base_version + 1 })), rejected: [] };
   };
 }
 const auth = fakeAuth(), server = fakeServer(data);

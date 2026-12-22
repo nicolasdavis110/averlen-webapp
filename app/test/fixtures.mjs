@@ -58,7 +58,7 @@ export function fakeServer(data = fixture()) {
     else if (path === '/api/sync/pull') body = data.payload;
     else if (path === '/list_connected_accounts' && options.method === 'POST') body = { items: data.items };
     else if (path === '/get_balances' && options.method === 'POST') { body = data.balances[JSON.parse(options.body).item_id]; if (!body) return new Response('{}', { status: 500 }); }
-    else if (path === '/api/sync/push' && data.settingsPush) body = data.settingsPush(JSON.parse(options.body));
+    else if (path === '/api/sync/push' && data.settingsPush) body = await data.settingsPush(JSON.parse(options.body));
     else if (path === '/api/auth/export') body = { transactions: data.payload.changes.transactions };
     else if (path === '/api/auth/account' && options.method === 'DELETE') body = { message: 'Account deleted.', provider_cleanup: 'queued' };
     else if (path === '/api/household' && options.method === 'GET') {

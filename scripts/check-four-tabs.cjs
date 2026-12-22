@@ -17,6 +17,15 @@ async function check(browser,width,colorScheme,live) {
     return route.fulfill({path:path.join(root,url.pathname)});
   });
   try {
+    if (live === 'reviews') {
+      await page.clock.setFixedTime(new Date('2026-12-22T18:00:00Z'));
+      await page.goto(origin+'/?reviews');
+      await page.click('#apple-signin');
+      await checkReviews(page);
+      assert.deepEqual(errors,[]);
+      console.log('Passed subscription reviews',width,colorScheme);
+      return;
+    }
     await page.goto(origin+(live?'/?plans':'/preview/index.html'));
     if(live) await page.click('#apple-signin');
     async function layout(name) {
@@ -40,11 +49,11 @@ async function check(browser,width,colorScheme,live) {
       await page.locator('[data-plan-edit]').first().click();
       await page.selectOption('#plan-cycle','365');
       await page.click('#subscription-editor .primary');
-      await page.waitForSelector('.subscriptions-summary');
+      await page.waitForSelector('.plan-notice[data-state="saved"]');
       assert.match(await card.innerText(), /\$13\.00\/mo/);
       await page.locator('.plan-row').filter({hasText:'Yearly'}).locator('[data-plan-edit]').click();
       await page.click('[value="hide"]');
-      await page.waitForSelector('.subscriptions-summary');
+      await page.waitForSelector('.plan-notice[data-state="saved"]');
       await page.click('#close-dialog');
       assert.match(await card.innerText(), /\$12\.00\/mo/);
     } else {
@@ -92,9 +101,71 @@ async function check(browser,width,colorScheme,live) {
     await page.close();
   }
 }
+async function checkReviews(page) {
+  const card = page.locator('.home-subscriptions');
+  const notice = page.locator('.plan-notice');
+  const review = async (merchant, action) => {
+    await page.locator('.plan-row').filter({hasText:merchant}).getByRole('button',{name:'Review',exact:true}).first().click();
+    await page.getByRole('button',{name:action,exact:true}).click();
+    await page.waitForFunction(() => typeof window.__qaFinishReview === 'function');
+    assert.equal(await page.locator('#subscription-editor').count(),0);
+    assert.equal(await page.locator('[data-plan-edit]:enabled').count(),0);
+    assert.ok(await page.locator('#close-dialog').isEnabled());
+    assert.match(await notice.innerText(), /Saving your choice/);
+    assert.ok(await notice.isVisible());
+    assert.ok(await page.locator('dialog').evaluate(d => d.scrollWidth <= d.clientWidth + 1));
+    if (process.env.UX_SHOTS) await page.screenshot({path:path.join(process.env.UX_SHOTS,'saving-'+page.viewportSize().width+'.png')});
+  };
+  const finish = async accepted => {
+    await page.evaluate(ok => window.__qaFinishReview(ok),accepted);
+    await page.waitForSelector('.plan-notice[data-state="'+(accepted?'saved':'error')+'"]');
+  };
+  await card.click();
+  await review('Spotify','Still active');
+  await page.click('#close-dialog');
+  await page.waitForSelector('body > .plan-notice');
+  assert.match(await card.innerText(),/0 active/);
+  if (process.env.SLOW_REVIEW_MS) await page.waitForTimeout(Number(process.env.SLOW_REVIEW_MS));
+  await finish(true);
+  assert.equal(await page.locator('dialog[open]').count(),0);
+  assert.match(await notice.innerText(),/Spotify · Confirmed active/);
+  assert.match(await card.innerText(),/1 active/);
+  await card.click();
+  await review('Spotify','Stop tracking');
+  await finish(false);
+  assert.match(await notice.innerText(),/Couldn’t confirm/);
+  assert.match(await card.innerText(),/2 to review/);
+  await review('Spotify','Stop tracking');
+  await finish(true);
+  assert.match(await notice.innerText(),/Spotify · Tracking stopped/);
+  assert.match(await card.innerText(),/1 to review/);
+  await review('Corner Gym','Confirm subscription');
+  await finish(true);
+  assert.match(await notice.innerText(),/Corner Gym · Subscription confirmed/);
+  assert.match(await card.innerText(),/2 active/);
+  assert.doesNotMatch(await card.innerText(),/to review/);
+  if (process.env.UX_SHOTS) await page.screenshot({path:path.join(process.env.UX_SHOTS,'saved-'+page.viewportSize().width+'.png')});
+  // A late receipt must never bring the list or a merchant back after logout.
+  await page.reload();
+  await page.click('#apple-signin');
+  await card.click();
+  await review('Corner Gym','Not a subscription');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('body > .plan-notice');
+  await page.click('#account-settings:visible, #settings-link:visible');
+  await page.click('[data-action=logout]');
+  await page.waitForSelector('#live-email');
+  await page.evaluate(() => window.__qaFinishReview(true));
+  await page.waitForFunction(() => !window.__qaFinishReview);
+  assert.equal(await notice.count(),0);
+  assert.equal(await page.locator('dialog[open]').count(),0);
+  assert.doesNotMatch(await page.textContent('body'), /Corner Gym/);
+}
 (async()=>{
  const browser = await chromium.launch({...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {channel:'chrome'}),headless:true});
  try {
+   await check(browser,390,'dark','reviews');
+   await check(browser,1280,'light','reviews');
    for(const width of [390,1280,320]) for(const mode of ['light','dark']) await check(browser,width,mode,false);
    for(const width of [390,1280]) await check(browser,width,'light',true);
  } finally {await browser.close()}
