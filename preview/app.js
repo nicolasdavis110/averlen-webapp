@@ -1,10 +1,10 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=a890913b9b';
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf } from './model.js?v=a890913b9b';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=a890913b9b';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=a890913b9b';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=a890913b9b';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=a890913b9b';
-import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=a890913b9b';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=cea74700b1';
+import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=cea74700b1';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=cea74700b1';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=cea74700b1';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=cea74700b1';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=cea74700b1';
+import { RETIREMENT, demoRetirementPlan, parseRetirementPlan, retirementProjection, retirementEligibleBalance, statusLabel, parseLoans, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=cea74700b1';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -97,7 +97,13 @@ const sampleAccounts = () => {
   ];
 };
 const wealthAccounts = sampleAccounts();
-const wealthHistory = makeWealthHistory(today, wealthAccounts.reduce((sum, account) => sum + (account.asset ? account.cents : -account.cents), 0));
+const demoDebt = wealthAccounts.filter(account => !account.asset).reduce((total, account) => total + account.cents, 0);
+const wealthHistory = makeWealthHistory(today, wealthAccounts.reduce((sum, account) => sum + (account.asset ? account.cents : -account.cents), 0))
+  .map((point, index, series) => {
+    // The sample household pays down $25 a week. Live accounts use saved snapshots.
+    const liabilities = demoDebt + (series.length - index - 1) * 2500;
+    return { ...point, liabilities, assets: point.cents + liabilities };
+  });
 function savedTheme() { try { const value = localStorage.getItem('averlen.theme'); return ['light', 'dark'].includes(value) ? value : null; } catch { return null; } }
 const samplePlanning = () => ({ retirement: demoRetirementPlan(), retirementBalance: RETIREMENT.demoBalance, loans: demoLoans(today), debtExtra: 200, split: false, share: 50, lens: 'household' });
 const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse();
@@ -109,11 +115,18 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // last read, sent with each question. stopped: what happened to a question
 // that was stopped, kept on screen until the next question or turning on.
 const freshAsk = () => ({ turns: [], expires: 0, draft: '', question: '', answer: '', laid: null, details: [], context: '', editQuestion: '', nextStep: '', outcome: '', warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', checked: false, available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
-const state = { ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
+const resetDashboard = () => ({ visit: null, allDates: false, historyRange: null, compareAverage: false, trendAnchor: null, driver: null });
+const state = { ...resetDashboard(), ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
 const catFor = id => categories.find(cat => cat.id === id) || { name: 'Uncategorized', color: '#6C6E73', icon: 'bag' };
-const selectedRows = () => forMonth(rows, state.month);
+const homeCutoff = () => state.month === currentMonth ? today.getDate() : 31;
+const selectedRows = () => forMonth(rows, state.month, homeCutoff());
+const signedMoney = cents => (cents > 0 ? '+' : cents < 0 ? '−' : '') + exactMoney(Math.abs(cents));
+function periodName(month, cutoff) {
+  const [year, number] = month.split('-').map(Number);
+  return cutoff < 31 ? `${shortMonth(month)} 1–${Math.min(cutoff, new Date(year, number, 0).getDate())}, ${year}` : monthLabel(month);
+}
 const announce = message => { document.querySelector('#announcement').textContent = message; };
 const empty = message => `<div class="empty">${esc(message)}</div>`;
 
@@ -126,7 +139,7 @@ document.addEventListener('load', event => { if (event.target.classList?.contain
 document.addEventListener('error', event => { if (event.target.classList?.contains('merchant-logo')) event.target.remove(); }, true);
 function txRow(tx, detailed = false) {
   const cat = catFor(tx.category);
-  return `<button class="tx-row" data-tx="${esc(tx.id)}" aria-label="${esc(tx.merchant)}, ${money(tx.cents)}, ${esc(cat.name)}, ${dateLabel(tx.date)}">${catIcon(cat, tx.logo)}<span><span class="merchant">${esc(tx.merchant)}</span><span class="tx-meta">${detailed ? `<span class="meta-category">${esc(cat.name)}</span>${tx.transfer ? '<span class="meta-note">Transfer, not in totals</span>' : tx.excluded ? '<span class="meta-note">Excluded from totals</span>' : ''}` : `${dateLabel(tx.date)} · ${esc(cat.name)}`}</span></span>${detailed ? `<span class="table-category">${esc(cat.name)}</span>` : ''}<span class="tx-amount ${tx.income ? 'positive' : ''}">${tx.income ? '+' : '−'}${money(tx.cents)}</span></button>`;
+  return `<button class="tx-row" data-tx="${esc(tx.id)}" aria-label="${esc(tx.merchant)}, ${money(tx.cents)}, ${esc(cat.name)}, ${dateLabel(tx.date)}">${catIcon(cat, tx.logo)}<span><span class="merchant">${esc(tx.merchant)}</span><span class="tx-meta">${detailed ? `<span class="meta-category">${esc(cat.name)}</span>${tx.transfer ? '<span class="meta-note">Transfer, not in totals</span>' : tx.excluded ? '<span class="meta-note">Excluded from totals</span>' : ''}` : `${dateLabel(tx.date)} · ${esc(cat.name)}`}</span></span>${detailed ? `<span class="table-category">${esc(cat.name)}</span>` : ''}<span class="tx-amount ${tx.income ? 'positive' : ''}">${tx.income ? '+' : '−'}${detailed ? exactMoney(tx.cents) : money(tx.cents)}</span></button>`;
 }
 function categoryList(data, limit = 7) {
   const cats = categoryTotals(data).slice(0, limit);
@@ -192,11 +205,11 @@ function comingUpTotals(events) {
 }
 function comingUpCard() {
   const report = comingUpVisible();
-  const first = report.events[0];
+  const first = report.events.find(event => !event.isIncome) || report.events[0];
   const count = report.changes.length;
   return `<button class="card home-coming-up" data-action="coming-up" aria-label="Coming up. Opens estimated bills, income, and recent changes">
     <span class="coming-up-heading"><span><strong>Coming up</strong><small>From today · Next 30 days</small></span><span class="chevron" aria-hidden="true">›</span></span>
-    ${first ? `<span class="coming-up-next">${esc(first.merchant)} · ${dayDate(first.date)}</span>${comingUpTotals(report.events)}` : '<span class="subtle coming-up-empty">Your next bills and income will appear as regular patterns emerge.</span>'}
+    ${first ? `<span class="coming-up-next">Next estimated ${first.isIncome ? "income" : "bill"} · ${esc(first.merchant)} · ${dayDate(first.date)} · ≈ ${dollars(first.amount)}</span>${comingUpTotals(report.events)}` : '<span class="subtle coming-up-empty">Your next bills and income will appear as regular patterns emerge.</span>'}
     ${count ? `<span class="coming-up-review">${icon('search')}${count === 1 ? '1 change to review' : `${count} changes to review`}</span>` : ''}
   </button>`;
 }
@@ -690,35 +703,53 @@ function home() {
   if (state.liveData && !rows.length) { main.innerHTML = '<section class="card account-gate"><h2>No saved transactions yet</h2><p class="note">Open the iPhone or iPad app and let it sync. Then reload your saved records here.</p><button class="button" data-action="reload-live">Reload saved records</button></section>'; return; }
   const data = selectedRows();
   const sum = totals(data);
-  const change = monthChange(rows, state.month, today);
-  const story = attentionStory(rows, state.month, today);
+  const change = data.length ? monthChange(rows, state.month, today) : null;
+  const story = change ? attentionStory(rows, state.month, today) : null;
+  const leadRows = story && !story.previous ? data.filter(tx => tx.category === story.id) : [];
+  const merchant = leadRows.length === 1 ? leadRows[0].merchant : null;
   const paced = pace(rows, state.month, today);
   const purchases = data.filter(tx => !tx.income).length;
   const vsTypical = paced.typicalToday != null ? paced.spent - paced.typicalToday : null;
-  const badge = change ? `<span class="delta-pill">${Math.abs(change.percent) < 5 ? `≈ About the same ${change.label}` : `${change.percent > 0 ? '↗' : '↘'} ${Math.abs(change.percent) > 999 ? '999+' : Math.round(Math.abs(change.percent))}% ${change.label}`}</span>` : '<span class="delta-pill quiet">Not enough prior-month data</span>';
+  const direction = cents => cents > 0 ? 'rose' : 'fell';
+  const rest = story ? change.delta - story.delta : 0;
+  const prior = addMonths(state.month, -1);
+  const badge = change ? `<span class="delta-pill">${change.delta === 0 ? 'Unchanged' : money(Math.abs(change.delta)) + (change.delta > 0 ? ' more' : ' less')} vs ${periodName(prior, homeCutoff())}</span>` : '<span class="subtle">' + (data.length ? 'Not enough prior-month data' : 'No transactions this month') + '</span>';
+  const comparisonBars = change ? `<div class="period-bars">${[[state.month,sum.spending],[prior,change.before]].map(([month,cents]) => `<span>${shortMonth(month)}</span><div><i style="width:${100*cents/Math.max(change.before,sum.spending,1)}%"></i></div><strong>${money(cents)}</strong>`).join('')}</div>` : '';
+  const insight = story ? `<button class="attention home-attention" data-category="${esc(story.id)}" data-period="${story.current ? state.month : prior}">
+    ${catIcon(story)}<span class="attention-copy"><strong>${esc(story.name)} ${direction(story.delta)} ${money(Math.abs(story.delta))}${merchant ? ' at ' + esc(merchant) : ''}</strong>
+    <small>${story.offset ? `${esc(story.offset.name)} ${direction(story.offset.delta)} ${money(Math.abs(story.offset.delta))} over the same period.` :
+      Math.abs(rest) >= 100 ? `Everything else was ${money(Math.abs(rest))} ${rest > 0 ? 'higher' : 'lower'} combined.` : `${money(story.current)} vs ${money(story.previous)} last month`}</small></span><span aria-hidden="true">›</span></button>` : '';
   const allocation = categoryTotals(data);
   main.innerHTML = `<div class="home-layout${story ? '' : ' no-attention'}${allocation.length < 4 ? ' compact-breakdown' : ''}">
     <section class="card home-overview">
       <div class="overview-heading"><div class="overline">Spent in ${longMonth(state.month)}</div><span class="period-tag">${state.month === currentMonth ? 'Month to date' : monthLabel(state.month)}</span></div>
       <div class="hero-number">${money(sum.spending)}</div>
       <div class="overview-context">${badge}<span class="subtle">${purchases} ${state.liveData ? '' : 'sample '}purchase${purchases === 1 ? '' : 's'}</span></div>
-      <div class="pace-heading"><div><h2>Monthly pace</h2><p class="card-subtitle">${vsTypical != null && Math.abs(vsTypical) >= 100 ? `${roundMoney(Math.abs(vsTypical))} ${vsTypical > 0 ? 'above' : 'below'} typical through day ${paced.day}` : `Cumulative spending through day ${paced.day}`}</p></div>${paced.projected != null ? `<div class="projected"><span>Projected</span><strong>${compact(paced.projected)}</strong></div>` : ''}</div>
-      ${paceChart(paced)}
+      ${comparisonBars}${insight}
       <div class="stats overview-stats"><div class="stat-tile"><div class="stat-label">${icon('arrowIn')}Income</div><div class="stat-value">${money(sum.income)}</div></div><div class="stat-tile"><div class="stat-label">${icon('trends')}Net cash flow</div><div class="stat-value ${sum.net >= 0 ? 'positive' : ''}">${sum.net >= 0 ? '+' : '−'}${money(Math.abs(sum.net))}</div></div></div>
     </section>
+    ${state.month === currentMonth ? comingUpCard() : ""}
     <section class="card home-categories">${header('Spending breakdown', 'A closer look at where it went')}
       ${sum.spending ? `<div class="allocation-bar" aria-hidden="true">${allocation.map(cat => `<span style="--category-color:${cat.color};flex:${cat.cents}"></span>`).join('')}</div>` : ''}
       <div class="category-list">${categoryList(data)}</div>
       <a class="card-link" href="#activity">Explore your activity <span aria-hidden="true">↗</span></a>
     </section>
-    ${comingUpCard()}
+    ${state.month !== currentMonth ? comingUpCard() : ""}
     ${subscriptionsCard()}
-    ${story ? `<button class="attention home-attention" data-category="${esc(story.id)}"><span class="insight-icon">${icon('spark')}</span><span class="attention-copy"><span class="attention-label">Worth a look</span><strong>${esc(story.name)} changed most</strong><small>${roundMoney(story.delta)} more than ${longMonth(story.prior)}${story.comparison ? ` ${story.comparison}` : ''}</small></span><span class="chevron" aria-hidden="true">↗</span></button>` : ''}
+    <section class="card home-pace">
+      <div class="pace-heading"><div><h2>Monthly pace</h2><p class="card-subtitle">${vsTypical != null && Math.abs(vsTypical) >= 100 ? `${roundMoney(Math.abs(vsTypical))} ${vsTypical > 0 ? 'above' : 'below'} typical through day ${paced.day}` : `Cumulative spending through day ${paced.day}`}</p></div>${paced.projected != null ? `<div class="projected"><span>Projected</span><strong>${compact(paced.projected)}</strong></div>` : ''}</div>
+      ${paceChart(paced)}
+    </section>
     <section class="card home-recent">${header('Recent activity', 'The details behind your month', '<a class="text-button" href="#activity">View all <span aria-hidden="true">↗</span></a>')}<div class="transaction-list">${data.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5).map(tx => txRow(tx)).join('') || empty('No transactions in this month.')}</div></section>
   </div>`;
 }
 function activity() {
-  main.innerHTML = `${summary(selectedRows())}<div class="filters"><div class="search-wrap">${icon('search')}<label class="sr-only" for="search">Search transactions</label><input id="search" type="search" placeholder="Search transactions…" value="${esc(state.query)}" autocomplete="off"></div><label class="sr-only" for="category-filter">Category</label><select id="category-filter"><option value="">All categories</option>${categories.map(cat => `<option value="${esc(cat.id)}" ${state.category === cat.id ? 'selected' : ''}>${esc(cat.name)}</option>`).join('')}</select><label class="sr-only" for="type-filter">Transaction type</label><select id="type-filter"><option value="">All activity</option><option value="spending" ${state.type === 'spending' ? 'selected' : ''}>Spending</option><option value="income" ${state.type === 'income' ? 'selected' : ''}>Income</option><option value="transfers" ${state.type === 'transfers' ? 'selected' : ''}>Transfers</option></select></div><section class="card activity"><p class="result-count" id="result-count" role="status"></p><div class="table-header"><span>Transaction</span><span>Category</span><span class="right">Amount</span></div><div id="activity-rows"></div></section>`;
+  const visit = state.visit;
+  const back = visit ? `<a href="#${visit.source}" class="text-button">← Back to ${visit.source === 'trends' ? 'Trends' : 'Home'}</a>` : '';
+  main.innerHTML = `<div class="activity-scope">${back}<button class="text-button" id="search-dates"></button><button class="text-button" id="activity-hidden" hidden></button>${visit ? '<button class="text-button" id="exit-visit">Clear filters</button>' : ''}</div><div class="filters"><div class="search-wrap">${icon('search')}<label class="sr-only" for="search">Search transactions</label><input id="search" type="search" placeholder="Search transactions…" value="${esc(state.query)}" autocomplete="off"></div><label class="sr-only" for="category-filter">Category</label><select id="category-filter"><option value="">All categories</option>${categories.map(cat => `<option value="${esc(cat.id)}" ${state.category === cat.id ? 'selected' : ''}>${esc(cat.name)}</option>`).join('')}</select><label class="sr-only" for="type-filter">Transaction type</label><select id="type-filter"><option value="">All activity</option><option value="spending" ${state.type === 'spending' ? 'selected' : ''}>Spending</option><option value="income" ${state.type === 'income' ? 'selected' : ''}>Income</option><option value="transfers" ${state.type === 'transfers' ? 'selected' : ''}>Transfers</option></select></div><section class="card activity"><p class="result-count" id="result-count" role="status"></p><div class="table-header"><span>Transaction</span><span>Category</span><span class="right">Amount</span></div><div id="activity-rows"></div></section>`;
+  document.querySelector('#exit-visit')?.addEventListener('click', clearActivity);
+  document.querySelector('#search-dates').addEventListener('click', () => { state.allDates = !state.allDates; activityRows(); });
+  document.querySelector('#activity-hidden').addEventListener('click', () => { if (visit) visit.includeHidden = !visit.includeHidden; activityRows(); });
   document.querySelector('#search').addEventListener('input', event => { state.query = event.target.value; activityRows(); });
   document.querySelector('#category-filter').addEventListener('change', event => { state.category = event.target.value; activityRows(); });
   document.querySelector('#type-filter').addEventListener('change', event => { state.type = event.target.value; activityRows(); });
@@ -726,21 +757,33 @@ function activity() {
   if (skipped) main.insertAdjacentHTML('beforeend', `<p class="note">${skipped === 1 ? '1 saved transaction couldn’t be read' : `${skipped} saved transactions couldn’t be read`} and isn’t shown here. It’s still in the app on your iPhone or iPad.</p>`);
   activityRows();
 }
+function clearActivity() {
+  Object.assign(state, { query: '', category: '', type: '', visit: null, allDates: false });
+  render();
+}
 function activityRows() {
-  // Like the iPhone's Activity, transfers between your own accounts stay out
-  // of the list (and its count) unless you ask for them.
-  const showTransfers = state.type === 'transfers' || catFor(state.category).transfer === true;
-  const typeMatch = tx => state.type === 'transfers' ? tx.transfer : !state.type || (!tx.transfer && !tx.excluded && tx.income === (state.type === 'income'));
-  const data = rows.filter(tx => tx.date.slice(0, 7) === state.month && (showTransfers || !tx.transfer) && (!state.category || tx.category === state.category) && typeMatch(tx) && `${tx.merchant} ${catFor(tx.category).name}`.toLowerCase().includes(state.query.toLowerCase().trim())).sort((a, b) => b.date.localeCompare(a.date));
-  const hiddenTransfers = showTransfers ? 0 : rows.filter(tx => tx.transfer && tx.date.slice(0, 7) === state.month).length;
-  document.querySelector('#result-count').textContent = `${data.length} ${state.liveData ? '' : 'sample '}transaction${data.length === 1 ? '' : 's'} · ${monthLabel(state.month)}${hiddenTransfers ? ` · ${hiddenTransfers} transfer${hiddenTransfers === 1 ? '' : 's'} hidden` : ''}`;
-  const days = [...new Set(data.map(tx => tx.date))];
-  document.querySelector('#activity-rows').innerHTML = days.map(date => {
-    const group = data.filter(tx => tx.date === date);
-    const label = new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  const { matches: data, hidden, transfers } = activityMatches(rows, state);
+  const { visit, allDates } = state;
+  const period = periodName(visit?.month || state.month, visit?.cutoff ?? 31);
+  document.querySelector('#month').hidden = !!visit || allDates;
+  document.querySelector('#search-dates').textContent = allDates ? `Return to ${period}` : 'Search all dates';
+  const toggle = document.querySelector('#activity-hidden');
+  toggle.hidden = !hidden && !visit?.includeHidden;
+  toggle.textContent = visit?.includeHidden ? 'Use Trends filters' : `Show hidden (${hidden})`;
+  const total = totals(data);
+  const amount = state.type === 'transfers' ? '' : state.type === 'income' ? ` · ${exactMoney(total.income)} income` : ` · ${exactMoney(total.spending)} spent`;
+  const scope = visit?.source === 'trends' ? (visit.includeHidden ? ' · Including hidden charges' : ' · Counted in Trends') : '';
+  document.querySelector('#result-count').textContent = `${data.length} ${state.liveData ? '' : 'sample '}transaction${data.length === 1 ? '' : 's'}${amount} · ${allDates ? 'All dates' : period}${scope}${transfers ? ` · ${transfers} transfer${transfers === 1 ? '' : 's'} hidden` : ''}`;
+  const groups = new Map();
+  for (const tx of data) {
+    if (!groups.has(tx.date)) groups.set(tx.date,[]);
+    groups.get(tx.date).push(tx);
+  }
+  document.querySelector('#activity-rows').innerHTML = [...groups].map(([date, group]) => {
+    const label = new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', ...(allDates ? { year: 'numeric' } : {}) });
     return `<div class="day-group"><div class="day-header"><span>${label}</span><span>${group.length} transaction${group.length === 1 ? '' : 's'}</span></div>${group.map(tx => txRow(tx, true)).join('')}</div>`;
   }).join('') || `${empty('No transactions match these filters.')}<button class="text-button" id="clear-filters">Clear filters</button>`;
-  document.querySelector('#clear-filters')?.addEventListener('click', () => { state.query = ''; state.category = ''; state.type = ''; activity(); });
+  document.querySelector('#clear-filters')?.addEventListener('click', clearActivity);
 }
 // The bars are HTML, so the line is measured from them once they're laid out,
 // and redrawn when the chart changes size. Monotone curve, like the iPhone.
@@ -784,23 +827,57 @@ function monotonePath(points) {
 }
 function trends() {
   const trendRows = rows.filter(row => !row.trendExcluded);
-  const comparison = trendsComparison(trendRows, state.month, today);
-  // Like the iPhone, the chart keeps a fixed 12-month window ending this
-  // month; choosing a month only moves the highlight.
-  const anchor = state.month < addMonths(currentMonth, -11) ? addMonths(state.month, 11) : currentMonth;
+  // A chart tap keeps the comparison window fixed. A month picker change
+  // starts a new window ending in that month.
+  const anchor = state.trendAnchor || state.month;
+  const cutoff = anchor === currentMonth ? today.getDate() : 31;
+  const comparison = trendsComparison(trendRows, state.month, today, { cutoff, previous: !state.compareAverage });
   const series = monthlySeries(trendRows, anchor, today);
+  series.typical = comparison.reference;
   const isCurrent = anchor === currentMonth;
   // 3-month trend line (TrendLine.swift), drawn only over months that have a bar.
   const trend = spendingTrendLine(trendRows, anchor, today).filter(point => series.bars.some(bar => bar.month === point.month));
   const max = Math.max(...series.bars.map(bar => bar.spending), ...trend.map(point => point.value), series.typical || 0, 1);
-  const selected = series.bars.find(bar => bar.month === state.month) || series.bars.at(-1);
-  const summaryLine = !comparison.available ? 'Building your comparison.' : Math.abs(comparison.totalDelta) < 1000 ? 'Overall spending is close to your typical level.' : `${roundMoney(Math.abs(comparison.totalDelta))} ${comparison.totalDelta > 0 ? 'above' : 'below'} your typical level.`;
+  const selected = series.bars.find(bar => bar.month === state.month);
+  const basis = state.compareAverage ? `average of ${comparison.count} prior ${comparison.count === 1 ? 'month' : 'months'}` : periodName(addMonths(state.month,-1), cutoff);
+  const summaryLine = comparison.available ? `${signedMoney(comparison.totalDelta)} vs ${basis}` : 'No comparable history for this period.';
+  const active = comparison.drivers.find(item => item.id === state.driver) || comparison.drivers[0];
+  const maximum = Math.abs(comparison.drivers[0]?.delta || 1);
   const drivers = comparison.drivers.map(cat => {
-    const scale = Math.max(cat.current, cat.typical, 1);
-    return `<button class="change-row" data-category="${esc(cat.id)}">${catIcon(cat)}<span><strong>${esc(cat.name)}</strong><span class="driver-track"><span style="width:${(cat.current / scale * 100).toFixed(1)}%"></span></span></span><span class="change-amount">${cat.delta > 0 ? '+' : '−'}${roundMoney(Math.abs(cat.delta))}<small>${roundMoney(cat.current)} now · ${roundMoney(cat.typical)} typical</small></span></button>`;
+    const width = 50 * Math.abs(cat.delta) / maximum;
+    return `<button class="change-row" data-driver="${esc(cat.id)}" aria-pressed="${active === cat}">${catIcon(cat)}<span><strong>${esc(cat.name)}</strong><span class="driver-track"><span style="margin-left:${cat.delta < 0 ? 50 - width : 50}%;width:${width}%"></span></span></span><span class="change-amount">${signedMoney(cat.delta)}</span></button>`;
   }).join('');
-  main.innerHTML = `${summary(forMonth(trendRows, state.month))}<div class="grid"><section class="card"><div class="section-heading"><div><h2>Spending over time</h2><p class="card-subtitle">${isCurrent ? `Through day ${series.cutoff} of each month` : 'Spending by month'}</p></div><div class="projected"><strong>${compact(selected.spending)}</strong><span>${monthLabel(state.month)}</span></div></div><div class="bars${state.month !== currentMonth ? ' has-selection' : ''}" style="--t:${series.typical ? (series.typical / max).toFixed(3) : 0}">${series.typical ? '<span class="typical-rule" aria-hidden="true"></span>' : ''}${trend.length ? `<svg class="trend-line" role="img" aria-label="3-month trend: ${esc(trend.map(point => `${shortMonth(point.month)} ${compact(Math.round(point.value))}`).join(', '))}"></svg>` : ''}${series.bars.map(bar => `<div class="bar-group"><button class="bar-button ${bar.month === state.month ? 'selected' : ''}" data-month="${bar.month}" style="--h:${(bar.spending / max).toFixed(3)}" aria-label="Explore ${monthLabel(bar.month)}, ${money(bar.spending)} spending" title="${monthLabel(bar.month)} · ${money(bar.spending)}"></button><span class="bar-month">${shortMonth(bar.month)}</span></div>`).join('')}</div>${trend.length || series.typical ? `<div class="chart-legend">${trend.length ? '<span><i class="swatch trend"></i>3-mo trend</span>' : ''}${series.typical ? `<span><i class="swatch dashed"></i>${compact(series.typical)} typical</span>` : ''}</div>` : ''}<p class="legend">Only months covered from day 1 are shown${isCurrent ? '; every month stops at the same day' : ''}. Select a bar to explore that month.</p></section><section class="card"><div class="section-heading"><div><h2>What changed</h2><p class="card-subtitle">${esc(summaryLine)}</p></div><span class="comparison-label">${esc(comparison.label)}</span></div>${comparison.available ? drivers || empty('No category moved meaningfully from your typical level.') : empty('A full prior month of saved history is needed for a fair comparison.')}${drivers ? '<p class="legend">Select a category to review the transactions behind the change.</p>' : ''}</section><section class="card report-card full"><div class="insight-icon">${icon('activity')}</div><div><h2>Your monthly report</h2><p class="subtle">See income, spending, and the purchases behind ${monthLabel(state.month)} in one place.</p></div><button class="button" data-action="monthly-report">Open report →</button></section></div>`;
+  const rest = comparison.totalDelta - comparison.drivers.reduce((n,c) => n + c.delta, 0);
+  const other = rest ? `<div class="definition"><span>Everything else</span><strong>${signedMoney(rest)}</strong></div>` : '';
+  const evidence = (month, data) => {
+    const enabled = data.count || data.refunds;
+    const average = data.count ? ` · ${exactMoney(data.average)} avg` : '';
+    const refunds = data.refunds ? ` · ${exactMoney(data.refunds)} refunded` : '';
+    return `<button class="proof-row" ${enabled ? '' : 'disabled'} data-category="${esc(active.id)}" data-period="${month}" data-cutoff="${cutoff}"><span>${periodName(month,cutoff)}<small>${data.count} ${data.count === 1 ? 'charge' : 'charges'}${average}${refunds}</small></span><strong>${exactMoney(data.net)} ${enabled ? '›' : ''}</strong></button>`;
+  };
+  let detail = '';
+  if (active) {
+    const now = chargeSummary(trendRows, state.month, cutoff, active.id);
+    const prior = chargeSummary(trendRows, comparison.prior, cutoff, active.id);
+    const count = Math.abs(now.count - prior.count);
+    const frequency = !state.compareAverage && now.count && prior.count && count
+      ? `<p class="card-subtitle">${count} ${now.count > prior.count ? 'more' : 'fewer'} ${count === 1 ? 'charge' : 'charges'} · ${now.average === prior.average ? 'same average' : exactMoney(Math.abs(now.average-prior.average)) + (now.average > prior.average ? ' more' : ' less') + ' per charge'}</p>` : '';
+    const last = state.compareAverage && !now.count ? [...series.bars].reverse().find(b => b.month < state.month && chargeSummary(trendRows,b.month,cutoff,active.id).count) : null;
+    const previousEvidence = last ? evidence(last.month, chargeSummary(trendRows,last.month,cutoff,active.id)) : '';
+    const reference = state.compareAverage ? `<p class="subtle">Usual spending · ${exactMoney(active.typical)}</p>` : evidence(comparison.prior, prior);
+    detail = `<div class="change-detail"><h3>${esc(active.name)}</h3>${frequency}${evidence(state.month, now)}${reference}${previousEvidence}</div>`;
+  }
+  main.innerHTML = `<div class="grid"><section class="card"><div class="section-heading"><div><h2>Spending over time</h2><p class="card-subtitle">${isCurrent ? `Through day ${series.cutoff} of each month` : 'Spending by month'}</p></div><div class="projected"><strong>${selected && forMonth(trendRows,state.month,cutoff).length ? compact(selected.spending) : 'No data'}</strong><span>${monthLabel(state.month)}</span></div></div><div class="bars${state.month !== currentMonth ? ' has-selection' : ''}" style="--t:${series.typical ? (series.typical / max).toFixed(3) : 0}">${series.typical ? '<span class="typical-rule" aria-hidden="true"></span>' : ''}${trend.length ? `<svg class="trend-line" role="img" aria-label="3-month trend: ${esc(trend.map(point => `${shortMonth(point.month)} ${compact(Math.round(point.value))}`).join(', '))}"></svg>` : ''}${series.bars.map(bar => `<div class="bar-group"><button aria-pressed="${bar.month === state.month}" class="bar-button ${bar.month === state.month ? 'selected' : ''}${bar.hasData ? '' : ' missing'}" data-month="${bar.month}" style="--h:${(bar.spending / max).toFixed(3)}" aria-label="Explore ${monthLabel(bar.month)}, ${bar.hasData ? money(bar.spending)+' spending' : 'No data'}" title="${monthLabel(bar.month)} · ${bar.hasData ? money(bar.spending) : 'No data'}"></button><span class="bar-month">${shortMonth(bar.month)}</span></div>`).join('')}</div>${trend.length || series.typical ? `<div class="chart-legend">${trend.length ? '<span><i class="swatch trend"></i>3-mo trend</span>' : ''}${series.typical ? `<span><i class="swatch dashed"></i>${compact(series.typical)} ${state.compareAverage ? 'usual' : 'previous month'}</span>` : ''}</div>` : ''}<p class="legend">Select a bar to see what changed that month.</p></section><section class="card"><h2>What changed · ${periodName(state.month,cutoff)}</h2>
+    <div class="segmented dashboard-switch"><button data-basis="previous" aria-pressed="${!state.compareAverage}">Previous month</button><button data-basis="average" aria-pressed="${state.compareAverage}">Usual</button></div>
+    <p class="delta-summary" role="status">${esc(summaryLine)}</p>
+    ${drivers}${other}${detail}</section><section class="card report-card full"><div class="insight-icon">${icon('activity')}</div><div><h2>Your monthly report</h2><p class="subtle">See income, spending, and the purchases behind ${monthLabel(state.month)} in one place.</p></div><button class="button" data-action="monthly-report">Open report →</button></section></div>`;
   drawTrendLine(trend, max);
+  main.querySelectorAll('[data-driver],[data-basis]').forEach(button => button.addEventListener('click', () => {
+    if (button.dataset.driver) state.driver = button.dataset.driver;
+    else state.compareAverage = button.dataset.basis === 'average';
+    trends();
+    [...main.querySelectorAll('[data-driver],[data-basis]')].find(el => el.dataset.driver === button.dataset.driver && el.dataset.basis === button.dataset.basis)?.focus({ preventScroll:true });
+  }));
 }
 // ── Wealth (mirrors WealthView.swift: hero, Progress, Next steps, Accounts) ──
 // Same "$1.1M" / "$12.5K" rules as Double.asCompactCurrency on iOS.
@@ -847,23 +924,29 @@ function wealthModel() {
   const fallback = lens.defaultPercent / 100;
   const assetRatio = !mine ? 1 : Math.abs(household.assets) > 1 ? shown.assets / household.assets : fallback;
   const liabilityRatio = !mine ? 1 : Math.abs(household.liabilities) > 1 ? shown.liabilities / household.liabilities : fallback;
-  const byDate = new Map(wealthHistory.map(point => [point.date, { date: point.date, cents: Math.round(point.assets != null ? point.assets * assetRatio - point.liabilities * liabilityRatio : point.cents * assetRatio), assets: point.assets, liabilities: point.liabilities }]));
-  if (current) byDate.set(asOf, { date: asOf, cents: shown.assets - shown.liabilities });
-  const points = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  const byDate = new Map(wealthHistory.map(point => {
+    if (point.assets == null || point.liabilities == null) return [point.date, { date: point.date, cents: Math.round(point.cents * assetRatio) }];
+    const assets = Math.round(point.assets * assetRatio), liabilities = Math.round(point.liabilities * liabilityRatio);
+    return [point.date, { date: point.date, cents: assets - liabilities, assets, liabilities }];
+  }));
+  if (current) byDate.set(asOf, { date: asOf, ...shown, cents: shown.assets - shown.liabilities });
+  const allPoints = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  const historyRange = state.historyRange ?? defaultWealthRange(allPoints);
+  const points = wealthWindow(allPoints, historyRange);
   const groups = groupOrder.map(([title, asset, glyph]) => ({ title, asset, glyph, accounts: entries.filter(entry => entry.group === title && Math.abs(entry.cents) >= 1) })).filter(group => group.accounts.length);
   const latest = points.at(-1);
   const totals = current ? shown : { assets: latest?.assets ?? 0, liabilities: latest?.liabilities ?? 0 };
-  const change = points.length >= 2 ? { cents: points.at(-1).cents - points[0].cents, percent: Math.abs(points[0].cents) > 1 ? (points.at(-1).cents - points[0].cents) / Math.abs(points[0].cents) * 100 : null, start: points[0].date } : null;
-  return { live, current, lens, mine, entries, groups, points, change, totals, net: current ? shown.assets - shown.liabilities : latest?.cents ?? 0, tracked: groups.reduce((count, group) => count + group.accounts.length, 0), latest };
+  const change = points.length >= 2 ? { cents: points.at(-1).cents - points[0].cents, percent: points[0].cents >= 10000 && latest.cents > 0 && latest.cents < 11 * points[0].cents ? (points.at(-1).cents - points[0].cents) / Math.abs(points[0].cents) * 100 : null, start: points[0].date } : null;
+  return { live, current, lens, mine, entries, groups, allPoints, points, historyRange, change, totals, net: current ? shown.assets - shown.liabilities : latest?.cents ?? 0, tracked: groups.reduce((count, group) => count + group.accounts.length, 0), latest };
 }
 function changeBadge(change) {
   const recent = (today - new Date(`${change.start}T12:00:00`)) / 864e5 < 90;
   const flat = Math.abs(change.cents) < 50, up = change.cents > 0, since = recent ? dateLabel(change.start) : isoMonthYear(change.start);
-  return `<span class="change-badge ${flat ? 'flat' : up ? 'up' : 'down'}">${flat ? '=' : up ? '↗' : '↘'} ${flat ? `Steady since ${since}` : `${up ? 'Up' : 'Down'} ${compactDollars(Math.abs(change.cents) / 100)} since ${since}`}</span>`;
+  return `<span class="change-badge ${flat ? 'flat' : up ? 'up' : 'down'}">${flat ? '=' : up ? '↗' : '↘'} ${flat ? `Steady since ${since}` : `${up ? 'Up' : 'Down'} ${roundMoney(Math.abs(change.cents))} since ${since}`}</span>`;
 }
 function changeChip(change) {
   const flat = Math.abs(change.cents) < 50, up = change.cents > 0;
-  const label = flat ? 'Steady' : change.percent != null ? `${up ? '+' : '−'}${Math.round(Math.min(Math.abs(change.percent), 999))}%` : `${up ? '+' : '−'}${compactDollars(Math.abs(change.cents) / 100)}`;
+  const label = flat ? 'Steady' : change.percent != null && Math.abs(change.percent) >= 0.5 ? `${up ? '+' : '−'}${Math.round(Math.min(Math.abs(change.percent), 999))}%` : `${up ? '+' : '−'}${compactDollars(Math.abs(change.cents) / 100)}`;
   return `<span class="change-chip ${flat ? 'flat' : up ? 'up' : 'down'}">${label}</span>`;
 }
 function historyChart(points) {
@@ -927,14 +1010,28 @@ function wealth() {
   const notice = model.live && !model.current
     ? `<section class="card notice-card full"><span class="plan-icon status-needsAttention">${icon('alert')}</span><div><strong>${model.live.billing.hasAccess ? 'Bank balances couldn’t be refreshed' : 'Bank balances need an active plan'}</strong><p class="subtle">${model.latest ? `Showing your last saved net worth from ${dateLabel(model.latest.date)}. ` : ''}${model.live.billing.hasAccess ? 'Try reloading in a moment.' : 'Your saved history and manual accounts are still here.'}</p></div>${model.live.billing.hasAccess ? '<button class="button" data-action="reload-live">Reload</button>' : ''}</section>`
     : '';
-  const hero = `<section class="card hero wealth-hero full"><div class="wealth-hero-top"><div><div class="overline">${title.toUpperCase()}</div><small class="subtle">${model.tracked ? `Across ${model.tracked} tracked account${model.tracked === 1 ? '' : 's'}` : 'No tracked accounts yet'}</small></div><button class="share-pill" data-action="ownership">${icon('percent')}${lens.label}</button></div><div class="hero-number">${model.current || model.latest ? roundMoney(model.net) : '—'}</div>${model.change && model.current ? changeBadge(model.change) : `<span class="change-badge flat">${model.points.length ? 'Historical progress is shown below' : 'Tracking starts with your first balance snapshot'}</span>`}<div class="metric-pills"><div class="metric-pill asset"><span>↗ Assets</span><strong>${compactDollars(model.totals.assets / 100)}</strong></div><div class="metric-pill liability"><span>↘ Liabilities</span><strong>${compactDollars(model.totals.liabilities / 100)}</strong></div></div>${lens.active && model.current ? `<div class="segmented lens-toggle" aria-label="Ownership view"><button data-lens="household" aria-pressed="${!mine}">Household</button><button data-lens="mine" aria-pressed="${mine}">Your share</button></div>` : ''}</section>`;
-  const progress = model.points.length >= 2
-    ? `<section class="card full"><div class="section-heading"><div id="history-title"><h2>Net worth history</h2><p class="card-subtitle">${isoMonthYear(model.points[0].date) === isoMonthYear(model.points.at(-1).date) ? isoMonthYear(model.points[0].date) : `${isoMonthYear(model.points[0].date)} – ${isoMonthYear(model.points.at(-1).date)}`}</p></div>${model.change ? changeChip(model.change) : ''}</div>${historyChart(model.points)}${mine ? '<p class="note">Earlier points apply today’s ownership mix; today’s value is exact.</p>' : ''}</section>`
-    : `<section class="card notice-card full"><span class="plan-icon">${icon('trends')}</span><div><strong>Your trend is still taking shape</strong><p class="subtle">We’ll show direction after balances have been captured on at least two dates.</p></div></section>`;
+  const hero = `<section class="card hero wealth-hero full"><div class="wealth-hero-top"><div><div class="overline">${title.toUpperCase()}</div><small class="subtle">${model.tracked ? `Across ${model.tracked} tracked account${model.tracked === 1 ? '' : 's'}` : 'No tracked accounts yet'}</small></div><button class="share-pill" data-action="ownership">${icon('percent')}${lens.label}</button></div>${lens.active && model.current ? `<div class="segmented lens-toggle" aria-label="Ownership view"><button data-lens="household" aria-pressed="${!mine}">Household</button><button data-lens="mine" aria-pressed="${mine}">Your share</button></div>` : ''}<div class="hero-number">${model.current || model.latest ? roundMoney(model.net) : '—'}</div>${model.change && model.current ? changeBadge(model.change) : `<span class="change-badge flat">${model.points.length > 1 ? 'Showing saved balances' : model.allPoints.length > 1 ? 'Choose a longer range to compare balances' : 'A second snapshot will show your progress'}</span>`}<div class="metric-pills"><div class="metric-pill asset"><span>↗ Assets</span><strong>${compactDollars(model.totals.assets / 100)}</strong></div><div class="metric-pill liability"><span>↘ Liabilities</span><strong>${compactDollars(model.totals.liabilities / 100)}</strong></div></div></section>`;
+  const start = model.points[0], end = model.latest;
+  const range = `<div class="segmented dashboard-switch" aria-label="Net worth range">${[[1,'1 month'],[3,'3 months'],[12,'1 year'],[0,'All']].map(([months,name]) => `<button data-range="${months}" aria-pressed="${months === model.historyRange}">${name}</button>`).join('')}</div>`;
+  let movement = '';
+  if (model.change && start.assets != null && end.assets != null) {
+    const assets = end.assets - start.assets, reduction = start.liabilities - end.liabilities;
+    const line = (label,change) => `<div class="definition"><span>${label}</span><strong>${signedMoney(change)}</strong></div>`;
+    movement = `<div class="change-detail"><h3>Effect on net worth</h3>${line(assets === 0 ? 'Assets steady' : assets > 0 ? 'Assets rose' : 'Assets fell', assets)}${line(reduction === 0 ? 'Debt steady' : reduction > 0 ? 'Debt fell' : 'Debt rose', reduction)}${line('Net change',model.change.cents)}</div>`;
+  }
+  const date = iso => new Date(iso+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+  const progress = model.allPoints.length >= 2
+    ? `<section class="card full">${range}${model.change ? `<div class="section-heading"><div id="history-title"><h2>Net worth history</h2><p class="card-subtitle">${date(start.date)} – ${date(end.date)}</p></div>${changeChip(model.change)}</div>${historyChart(model.points)}${mine ? '<p class="note">Estimated history using your current ownership shares.</p>' : ''}${movement}` : '<p class="note">Only one balance in this period. Choose a longer range to compare.</p>'}</section>`
+    : `<section class="card full"><p class="subtle">History starts with two balance dates.</p></section>`;
   const ledger = model.groups.length
     ? `<section class="card ledger full">${model.groups.map(group => `<div class="ledger-group ${group.asset ? 'asset' : 'liability'}"><div class="ledger-head">${icon(group.glyph)}<span>${group.title}</span><strong>${roundMoney(group.accounts.reduce((total, account) => total + account.shareCents, 0))}</strong></div>${group.accounts.map(account => `<button class="ledger-row" data-account="${esc(account.id)}"><span class="ledger-icon">${icon(group.glyph)}</span><span class="ledger-name">${esc(account.name)}</span><strong>${roundMoney(account.shareCents)}</strong>${chevron}</button>`).join('')}</div>`).join('')}</section>`
     : `<section class="card notice-card full"><span class="plan-icon">${icon('bank')}</span><div><strong>No accounts yet</strong><p class="subtle">${model.live ? 'Connect a bank or add a manual account in the iPhone or iPad app.' : 'Add a manual account to start your picture.'}</p></div></section>`;
-  main.innerHTML = `<div class="wealth-layout"><div class="wealth-column"><div class="section-label">OVERVIEW</div>${hero}${notice}<div class="section-label">PROGRESS</div>${progress}</div><div class="wealth-column"><div class="section-label">NEXT STEPS</div><div class="plan-cards">${planningCards()}</div><div class="accounts-heading"><div class="section-label">ACCOUNTS${model.tracked ? `<small>${model.tracked} tracked</small>` : ''}</div>${model.live ? '' : '<button class="button" data-action="add-account">+ Add manual account</button>'}</div>${ledger}</div></div>`;
+  main.innerHTML = `<div class="wealth-layout"><div class="wealth-column"><div class="section-label">OVERVIEW</div>${hero}${notice}<div class="section-label">PROGRESS</div>${progress}</div><div class="wealth-column"><div class="accounts-heading"><div class="section-label">ACCOUNTS${model.tracked ? `<small>${model.tracked} tracked</small>` : ''}</div>${model.live ? '' : '<button class="button" data-action="add-account">+ Add manual account</button>'}</div>${ledger}<div class="section-label">NEXT STEPS</div><div class="plan-cards">${planningCards()}</div></div></div>`;
+  main.querySelectorAll('[data-range]').forEach(button => button.addEventListener('click', () => {
+    state.historyRange = Number(button.dataset.range);
+    wealth();
+    main.querySelector('[data-range][aria-pressed="true"]')?.focus({preventScroll:true});
+  }));
   attachHistoryScrub();
 }
 function showAccount(id) {
@@ -1354,7 +1451,7 @@ function refreshClock() {
   if (month !== currentMonth) {
     currentMonth = month;
     if (!months.includes(month)) { months.push(month); months.sort().reverse(); }
-    if (followed) state.month = month;
+    if (followed) { state.month = month; state.trendAnchor = null; state.driver = null; }
     updateMonths();
   }
   return true;
@@ -1365,7 +1462,7 @@ function render() {
   document.querySelector('.layout').classList.toggle('auth-mode', state.route === 'login');
   document.querySelector('#page-title').textContent = titles[state.route];
   const descriptions = { home: 'Your month, in perspective.', activity: 'Every transaction. A clearer picture.', trends: 'See the patterns behind your spending.', wealth: 'Your progress today. Your possibilities tomorrow.', settings: 'Make Averlen feel like yours.', account: 'Your account, your data, your control.' };
-  document.querySelector('#page-subtitle').textContent = descriptions[state.route] || '';
+  document.querySelector('#page-subtitle').textContent = ['account','settings'].includes(state.route) ? descriptions[state.route] : '';
   document.documentElement.dataset.page = state.route;
   document.title = `${titles[state.route]} · Averlen${isLivePage ? '' : ' web preview'}`;
   document.querySelector('#navigation').innerHTML = ['home', 'activity', 'trends', 'wealth'].map(key => `<a href="#${key}" ${state.route === key ? 'aria-current="page"' : ''}>${icon(key)}<span>${titles[key]}</span></a>`).join('');
@@ -1450,11 +1547,12 @@ function exportSample() {
 }
 function navigate(destination) { if (dialog.open) dialog.close(); if (location.hash === `#${destination}`) route(); else location.hash = destination; }
 function showMonthlyReport() {
-  const data = forMonth(rows.filter(row => !row.trendExcluded), state.month);
+  const data = forMonth(rows.filter(row => !row.trendExcluded), state.month, homeCutoff());
   openDialog(`${monthLabel(state.month)} report`, `${summary(data, { compact: true })}<p class="subtle">${state.month === currentMonth ? `Month to date through ${dateLabel(asOf)}.` : 'Completed month.'} ${state.liveData ? 'Saved records; your Trends exclusions are applied.' : 'Sample transactions only.'}</p><div class="report-categories">${categoryList(data)}</div>`);
 }
 
 function clearLiveRecords() {
+  Object.assign(state, resetDashboard());
   comingUpCache = { key: '', report: null };
   subscriptionsCache = { key: '', items: [] };
   dismissedChanges.clear(); clearMerchantMatches();
@@ -1610,7 +1708,7 @@ window.addEventListener('focus', recheckAsk);
 setInterval(() => {
   if (document.visibilityState === 'visible' && !state.ask.busy && ['waiting', 'on'].includes(state.ask.consent)) void loadAskConsent({ quiet: true });
 }, 60_000);
-document.querySelector('#month').addEventListener('change', event => { state.month = event.target.value; render(); announce(`Showing ${monthLabel(state.month)}.`); });
+document.querySelector('#month').addEventListener('change', event => { state.month = event.target.value; state.trendAnchor = null; state.driver = null; render(); announce(`Showing ${monthLabel(state.month)}.`); });
 document.querySelector('#about-preview').addEventListener('click', openAbout);
 document.querySelector('#close-dialog').addEventListener('click', () => dialog.close());
 dialog.addEventListener('cancel', event => { if (dialog.dataset.busy === 'true') event.preventDefault(); });
@@ -1647,6 +1745,7 @@ document.addEventListener('click', event => {
   if (subscription) {
     // Like the iPhone: open Activity searching for this merchant.
     if (dialog.open) dialog.close();
+    state.visit = null; state.allDates = false;
     state.query = subscription.dataset.subscription; state.category = ''; state.type = '';
     // Web Activity shows one month at a time, so open the month of the latest charge.
     if (months.includes(subscription.dataset.subscriptionMonth)) { state.month = subscription.dataset.subscriptionMonth; document.querySelector('#month').value = state.month; }
@@ -1707,6 +1806,9 @@ document.addEventListener('click', event => {
   const category = event.target.closest('[data-category]');
   if (category) {
     if (dialog.open) dialog.close();
+    state.visit = { source: state.route === 'trends' ? 'trends' : 'home', month: category.dataset.period || state.month,
+      cutoff: Number(category.dataset.cutoff || homeCutoff()), includeHidden: false };
+    state.allDates = false;
     state.category = category.dataset.category; state.query = ''; state.type = 'spending';
     if (location.hash === '#activity') { state.route = 'activity'; render(); }
     else location.hash = 'activity';
@@ -1721,7 +1823,15 @@ document.addEventListener('click', event => {
   const accountButton = event.target.closest('[data-account]');
   if (accountButton) showAccount(accountButton.dataset.account);
   const monthButton = event.target.closest('[data-month]');
-  if (monthButton) { state.month = monthButton.dataset.month === state.month && monthButton.classList.contains('bar-button') ? currentMonth : monthButton.dataset.month; document.querySelector('#month').value = state.month; render(); announce(`Showing ${monthLabel(state.month)}.`); }
+  if (monthButton) {
+    state.driver = null;
+    if (monthButton.classList.contains('bar-button')) state.trendAnchor ||= state.month;
+    state.month = monthButton.dataset.month === state.month && state.trendAnchor ? state.trendAnchor : monthButton.dataset.month;
+    document.querySelector('#month').value = state.month;
+    render();
+    main.querySelector('.bar-button.selected')?.focus({ preventScroll: true });
+    announce(`Showing ${monthLabel(state.month)}.`);
+  }
   if (event.target.closest('[data-theme-action]')) { state.theme = state.theme === 'light' ? 'dark' : 'light'; setTheme(); if (state.route === 'settings') settings(); }
 });
 // The page's CSP blocks form navigation; the question form only ever runs here.
@@ -1737,6 +1847,11 @@ document.addEventListener('input', event => { if (event.target.id === 'ask-input
 function route(sessionChanged = false) {
   const destination = location.hash.slice(1);
   if (destination === 'main' && !sessionChanged) { main.focus(); return; }
+  if (destination !== 'trends' && !(destination === 'activity' && state.visit?.source === 'trends')) state.trendAnchor = null;
+  if (state.route === 'activity' && destination !== 'activity') {
+    if (state.visit) Object.assign(state, { category: '', query: '', type: '', visit: null });
+    state.allDates = false;
+  }
   if (dialog.open) dialog.close();
   const privateRoutes = ['home', 'activity', 'trends', 'wealth', 'settings'];
   if (!state.session && privateRoutes.includes(destination)) { state.pendingRoute = destination; state.route = 'login'; }

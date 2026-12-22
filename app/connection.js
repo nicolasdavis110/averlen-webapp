@@ -1,6 +1,6 @@
-import { MAX_HISTORY } from '../preview/conversation.js?v=a890913b9b';
-import { createIdleGuard } from './idle.js?v=a890913b9b';
-import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=a890913b9b';
+import { MAX_HISTORY } from '../preview/conversation.js?v=cea74700b1';
+import { createIdleGuard } from './idle.js?v=cea74700b1';
+import { normalizeSnapshot, normalizeBankAccounts } from './data.js?v=cea74700b1';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text

@@ -1,4 +1,4 @@
-import { transactions as specs } from './demo.js?v=a890913b9b';
+import { transactions as specs } from './demo.js?v=cea74700b1';
 
 // This preview is intentionally isolated from authentication, storage, and APIs.
 export const categories = [
@@ -144,22 +144,23 @@ function trimmedMean(values) {
 export function monthChange(rows, month, today = new Date()) {
   const isCurrent = month === localDateKey(today).slice(0, 7), prior = previousMonth(month);
   const cutoff = isCurrent ? Math.min(today.getDate(), daysIn(prior)) : 31;
-  const now = totals(forMonth(rows, month)).spending, before = totals(forMonth(rows, prior, cutoff)).spending;
+  const now = totals(forMonth(rows, month, isCurrent ? today.getDate() : 31)).spending, before = totals(forMonth(rows, prior, cutoff)).spending;
   if (!before) return null;
-  return { percent: (now - before) / before * 100, label: isCurrent ? 'vs this time last month' : 'vs last month' };
+  return { before, delta: now - before, percent: (now - before) / before * 100, label: isCurrent ? 'vs this time last month' : 'vs last month' };
 }
-// Home "Worth a look": the category that rose most against the same comparison window.
+// Rank changes in both directions using the same days as the spending headline.
 export function attentionStory(rows, month, today = new Date()) {
   const isCurrent = month === localDateKey(today).slice(0, 7), prior = previousMonth(month);
   const cutoff = isCurrent ? Math.min(today.getDate(), daysIn(prior)) : 31;
   const previousRows = forMonth(rows, prior, cutoff);
   if (!totals(previousRows).spending) return null;
-  const now = categoryTotals(forMonth(rows, month)), before = categoryTotals(previousRows);
-  const best = categories.filter(cat => cat.id !== 'income' && cat.income !== true && !cat.excluded).map(cat => {
+  const now = categoryTotals(forMonth(rows, month, isCurrent ? today.getDate() : 31)), before = categoryTotals(previousRows);
+  const ranked = categories.filter(cat => cat.id !== 'income' && cat.income !== true && !cat.excluded).map(cat => {
     const current = now.find(row => row.id === cat.id)?.cents || 0, previous = before.find(row => row.id === cat.id)?.cents || 0;
     return { ...cat, current, previous, delta: current - previous };
-  }).filter(cat => Math.max(cat.current, cat.previous) >= 4000 && cat.delta >= 2500).sort((a, b) => b.delta - a.delta)[0];
-  return best ? { ...best, comparison: isCurrent ? 'to date' : '', prior } : null;
+  }).filter(cat => Math.max(cat.current, cat.previous) >= 4000 && Math.abs(cat.delta) >= 2500).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+  const [best] = ranked;
+  return best ? { ...best, offset: ranked.find(c => c.delta * best.delta < 0 && Math.abs(c.delta) >= Math.abs(best.delta) / 2), comparison: isCurrent ? 'to date' : '', prior } : null;
 }
 // Home pace chart: cumulative spending against the typical curve of up to 12
 // prior covered months, outlier months removed, with HomeView's capped projection.
@@ -201,26 +202,27 @@ export function pace(rows, month, today = new Date()) {
 }
 // Trends: each category against your typical month (up to 12 prior covered
 // months with data), through the same day while the month is in progress.
-export function trendsComparison(rows, month, today = new Date()) {
-  const isCurrent = month === localDateKey(today).slice(0, 7), cutoff = isCurrent ? today.getDate() : 31;
+export function trendsComparison(rows, month, today = new Date(), options = {}) {
+  rows = rows.filter(tx => !tx.trendExcluded);
+  const isCurrent = month === localDateKey(today).slice(0, 7), cutoff = options.cutoff ?? (isCurrent ? today.getDate() : 31);
   const history = [];
-  for (let offset = 1; offset <= 12; offset++) {
+  for (let offset = 1; offset <= (options.previous ? 1 : 12); offset++) {
     const target = addMonths(month, -offset);
     if (!isCovered(rows, target)) break;
     const monthRows = forMonth(rows, target, cutoff);
-    if (monthRows.some(tx => !tx.income)) history.unshift({ month: target, rows: monthRows });
+    if (monthRows.length) history.unshift({ month: target, rows: monthRows });
   }
   const count = history.length;
   const label = !count ? 'Not enough history' : isCurrent ? (count === 1 ? 'vs prior month to date' : 'vs typical month to date') : (count === 1 ? 'vs prior month' : `vs ${count}-mo avg`);
-  if (!count) return { available: false, label, count, drivers: [], totalDelta: 0 };
+  if (!count || !forMonth(rows, month, cutoff).length) return { available: false, label, count, drivers: [], totalDelta: 0 };
   const now = categoryTotals(forMonth(rows, month, cutoff));
   const typicalOf = id => history.reduce((sum, row) => sum + (categoryTotals(row.rows).find(cat => cat.id === id)?.cents || 0), 0) / count;
   const drivers = categories.filter(cat => cat.id !== 'income' && cat.income !== true && !cat.excluded).map(cat => {
     const current = now.find(row => row.id === cat.id)?.cents || 0, typical = Math.round(typicalOf(cat.id));
     return { ...cat, current, typical, delta: current - typical };
-  }).filter(cat => Math.max(cat.current, cat.typical) >= 2500 && Math.abs(cat.delta) >= 1000).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 3);
+  }).filter(cat => cat.delta !== 0).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 3);
   const typicalTotal = history.reduce((sum, row) => sum + totals(row.rows).spending, 0) / count;
-  return { available: true, label, count, drivers, totalDelta: Math.round(totals(forMonth(rows, month, cutoff)).spending - typicalTotal) };
+  return { available: true, reference: Math.round(typicalTotal), prior: history.at(-1).month, label, count, drivers, totalDelta: totals(forMonth(rows, month, cutoff)).spending - Math.round(typicalTotal) };
 }
 // Trends bars: up to 12 covered months ending at the selected one, all cut at
 // the same day while it is in progress, plus the typical (average prior) level.
@@ -230,7 +232,8 @@ export function monthlySeries(rows, month, today = new Date()) {
   for (let offset = 11; offset >= 0; offset--) {
     const target = addMonths(month, -offset);
     if (offset && !isCovered(rows, target)) continue;
-    bars.push({ month: target, spending: totals(forMonth(rows, target, cutoff)).spending });
+    const data = forMonth(rows, target, cutoff);
+    bars.push({ month: target, spending: totals(data).spending, hasData: data.length > 0 });
   }
   const prior = bars.slice(0, -1).filter(bar => bar.spending > 0);
   return { bars, cutoff, typical: prior.length ? Math.round(prior.reduce((sum, bar) => sum + bar.spending, 0) / prior.length) : null };
@@ -309,4 +312,50 @@ export function deletionPolicy({ owner = false, memberCount = 1, freshIdentity =
   if (owner && memberCount > 1) return { allowed: false, reason: 'transfer_ownership' };
   if (!freshIdentity) return { allowed: false, reason: 'reauthenticate' };
   return { allowed: true, reason: null };
+}
+
+
+// One comparison window follows a category all the way into Activity.
+export function activityMatches(rows, { month, category, type, query, visit, allDates }) {
+  const needle = query.toLowerCase().trim();
+  const chosen = visit?.month || month, cutoff = visit?.cutoff ?? 31;
+  const transfer = type === 'transfers' || categories.find(c => c.id === category)?.transfer === true;
+  let hidden = 0, transfers = 0;
+  const matches = rows.filter(tx => {
+    if (tx.deleted || (!allDates && (tx.date.slice(0, 7) !== chosen || Number(tx.date.slice(8)) > cutoff))) return false;
+    if (category && tx.category !== category) return false;
+    if (!transfer && tx.transfer) { transfers++; return false; }
+    const flow = flowOf(tx);
+    if (type === 'transfers' && !tx.transfer) return false;
+    if (type === 'income' && flow !== 'income') return false;
+    if (type === 'spending' && !['spending','refund'].includes(flow)) return false;
+    if (needle && !`${tx.merchant} ${categories.find(c => c.id === tx.category)?.name || 'Uncategorized'} ${tx.note || ''} ${(tx.cents / 100).toFixed(2)}`.toLowerCase().includes(needle)) return false;
+    if (visit?.source === 'trends' && tx.trendExcluded) {
+      hidden++;
+      if (!visit.includeHidden) return false;
+    }
+    return true;
+  }).sort((a,b) => b.date.localeCompare(a.date));
+  return { matches, hidden, transfers };
+}
+
+export function chargeSummary(rows, month, cutoff, category) {
+  const charges = forMonth(rows, month, cutoff).filter(tx => tx.category === category && !tx.trendExcluded);
+  const purchases = charges.filter(tx => flowOf(tx) === 'spending');
+  const refunds = charges.filter(tx => flowOf(tx) === 'refund').reduce((n,tx) => n + tx.cents, 0);
+  const gross = purchases.reduce((n,tx) => n + tx.cents, 0);
+  return { count: purchases.length, refunds, average: purchases.length ? Math.round(gross / purchases.length) : null, net: Math.max(0,gross - refunds) };
+}
+
+// Respect a deliberate range even when it contains only one balance.
+export function defaultWealthRange(points) {
+  if (points.length < 2) return 1;
+  return [1,3,12].find(months => wealthWindow(points, months).length >= 2) ?? 0;
+}
+export function wealthWindow(points, months) {
+  if (!months || !points.length) return points;
+  const end = points.at(-1).date;
+  const month = addMonths(end.slice(0,7), -months);
+  const start = month + '-' + String(Math.min(daysIn(month), Number(end.slice(8)))).padStart(2,'0');
+  return points.filter(p => p.date >= start);
 }
