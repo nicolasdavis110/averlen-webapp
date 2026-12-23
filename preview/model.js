@@ -1,4 +1,4 @@
-import { transactions as specs } from './demo.js?v=d9c38db5a6';
+import { transactions as specs } from './demo.js?v=5528b25a96';
 
 // This preview is intentionally isolated from authentication, storage, and APIs.
 export const categories = [
@@ -92,6 +92,18 @@ export function categoryTotals(rows) {
   return categories.filter(cat => cat.id !== 'income' && cat.income !== true).map(cat => ({
     ...cat, cents: byCategory.get(cat.id) || 0,
   })).filter(cat => cat.cents > 0).sort((a, b) => b.cents - a.cents);
+}
+// A bank reports an overpaid credit card as a negative balance: money owed to
+// the user, so it lowers debt. Loans always count as debt, as on iOS.
+export function bankAccountCents({ asset, type, balance }) {
+  return Math.round((asset || type === 'credit' ? balance : Math.abs(balance)) * 100);
+}
+// The user's blended share of household debt, used to scale saved history.
+// Weighs accounts by size, ignoring sign: an overpaid card could otherwise
+// bring the household total near zero and distort every past point.
+export function debtShareRatio(entries, fallback) {
+  const size = key => entries.reduce((sum, entry) => sum + Math.abs(entry[key]), 0);
+  return size('cents') > 1 ? size('shareCents') / size('cents') : fallback;
 }
 export function wealthTotals(rows = accounts) {
   const assets = rows.filter(a => a.asset).reduce((sum, a) => sum + a.cents, 0);
@@ -204,7 +216,9 @@ export function pace(rows, month, today = new Date()) {
   result.typicalToday = result.typical[day - 1];
   const typicalMonth = trimmedMean(totalsList);
   if (day >= 5 && typicalMonth != null) {
-    const ratio = result.typicalToday > 0 ? Math.min(running / result.typicalToday, 1.5) : 1;
+    // Nothing spent yet says nothing about pace (charges may not have
+    // posted), so that also uses the typical month, as on iOS.
+    const ratio = result.typicalToday > 0 && running > 0 ? Math.min(running / result.typicalToday, 1.5) : 1;
     result.projected = Math.round(Math.max(running, typicalMonth * ratio));
   }
   return result;
