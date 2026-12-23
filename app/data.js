@@ -170,7 +170,7 @@ export function normalizeSnapshot(profile, billing, payload) {
       nicknames: plainObject(preferences.get('candor_account_nicknames')), hideIdle: preferences.get('candor_hide_idle_accounts') === true,
       recurring: recurringChoices(settings.recurring_overrides),
     },
-    bankAccounts: [], banksUnavailable: null,
+    bankAccounts: [], banksUnavailable: null, banksToSignIn: [], bankNames: [],
   };
 }
 

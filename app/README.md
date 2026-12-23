@@ -32,6 +32,13 @@ an isolated checkout of that exact commit and contains no runtime secrets.
   categories, rules, expense preferences, Trends exclusions and Recently Deleted.
   Each financial save pulls records again without requesting bank balances.
   Rule and payment defaults affect new imports. Past transactions keep their categories.
+- Settings → Connected banks lists every bank from `/list_connected_accounts`
+  (with or without a plan) and lets the person who connected one disconnect it
+  through `/disconnect_account`. Saved transactions stay. When a bank asks for a new
+  sign-in, that person also gets Sign in again, which loads Plaid's script from
+  cdn.plaid.com only then (`app/plaid.js`). It needs the server's `web: true`
+  link tokens; older servers read as not available. Connecting a new bank is
+  still app-only. QA: `?banks=mixed|fail|plaid`.
 - The Ask Averlen dialog (toolbar on each signed-in page, `config.questionsEnabled`, off until the server's
   migration 042 and `AI_QUESTIONS_ENABLED` are live) posts one question at a
   time to `/api/ask` with the browser's time zone, up to four prior questions

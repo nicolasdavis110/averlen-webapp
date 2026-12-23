@@ -429,6 +429,121 @@ test('a stale sign-in on remove keeps the server’s REAUTH_REQUIRED', async () 
   await assert.rejects(connection.removeMember(partner, 'sample-password'), { code: 'REAUTH_REQUIRED' });
   connection.dispose();
 });
+const paths = server => server.requests.map(row => row.path);
+test('disconnecting a bank sends only that bank, and only one this person connected', async () => {
+  const data = fixture();
+  data.items.push({ item_id: 'item-partner', institution_name: 'Partner Bank', can_manage: false });
+  data.balances['item-partner'] = { accounts: [] };
+  const { server, connection } = await setup(data);
+  assert.deepEqual(await connection.banks(), [{ id: 'item-1', name: 'Example Bank', canManage: true }, { id: 'item-partner', name: 'Partner Bank', canManage: false }]);
+  await assert.rejects(connection.disconnectBank('item-partner'), { code: 'BANK_NOT_YOURS' });
+  assert.ok(!paths(server).includes('/disconnect_account'));
+  await connection.disconnectBank('item-1');
+  assert.deepEqual(server.requests.filter(row => row.path === '/disconnect_account').map(row => row.body), [{ item_id: 'item-1' }]);
+  assert.deepEqual((await connection.banks()).map(bank => bank.id), ['item-partner']);
+  // Already gone, for example from the phone: nothing more to send.
+  await connection.disconnectBank('item-1');
+  assert.equal(paths(server).filter(path => path === '/disconnect_account').length, 1);
+  connection.dispose();
+});
+test('a failed, lost or unconfirmed disconnect says what really happened and is never sent twice', async () => {
+  const cases = [
+    [{ status: 502, body: { error: 'Could not disconnect from the bank provider.' } }, 'BANK_NOT_DISCONNECTED'],
+    [{ status: 200, body: {} }, 'BANK_UNCONFIRMED'],
+    [{ lost: true }, 'BANK_UNCONFIRMED'],
+    [{ lost: true, removed: true }, null],
+    [{ status: 404, body: { error: 'Item not found.' }, removed: true }, null],
+    [{ status: 429, body: { code: 'RATE_LIMITED', error: 'Too many requests.' } }, 'RATE_LIMITED'],
+  ];
+  for (const [reply, code] of cases) {
+    const data = fixture(); data.disconnect = async () => reply;
+    const { server, connection } = await setup(data);
+    if (code) await assert.rejects(connection.disconnectBank('item-1'), { code }); else await connection.disconnectBank('item-1');
+    assert.equal(paths(server).filter(path => path === '/disconnect_account').length, 1);
+    if (code) assert.notEqual(safeMessage({ code }), safeMessage({ code: 'SOMETHING_ELSE' }));
+    connection.dispose();
+  }
+});
+test('banks can be listed and disconnected without a plan, and when balances cannot be read', async () => {
+  const broken = fixture(); broken.balances = {};
+  for (const data of [fixture({ hasAccess: false }), broken]) {
+    const { connection } = await setup(data);
+    assert.equal((await connection.banks()).length, 1);
+    await connection.disconnectBank('item-1');
+    assert.deepEqual(await connection.banks(), []);
+    connection.dispose();
+  }
+});
+test('signing out while a bank is being disconnected never reports a result to the next account', async () => {
+  let release; const data = fixture();
+  data.disconnect = () => new Promise(resolve => { release = () => resolve({ status: 200, body: { success: true } }); });
+  const { connection } = await setup(data);
+  const pending = assert.rejects(connection.disconnectBank('item-1'), { code: 'SESSION_CHANGED' });
+  while (!release) await new Promise(resolve => setTimeout(resolve, 1));
+  await assert.rejects(connection.disconnectBank('item-1'), { code: 'REQUEST_BUSY' });
+  await connection.signOut(); release(); await pending;
+  connection.dispose();
+});
+const signInData = () => {
+  const data = fixture();
+  data.items.push({ item_id: 'item-partner', institution_name: 'Partner Bank', can_manage: false }, { item_id: 'item-ok', institution_name: 'Fine Bank', can_manage: true });
+  data.balances['item-ok'] = { accounts: [] };
+  data.balances['item-1'] = data.balances['item-partner'] = { code: 'ITEM_LOGIN_REQUIRED', error: 'Failed to get balances' };
+  return data;
+};
+test('every connected bank is counted, even one with no accounts to show', async () => {
+  const data = fixture();
+  data.items.push({ item_id: 'item-empty', institution_name: 'Empty Bank', can_manage: true });
+  data.balances['item-empty'] = { accounts: [] };
+  const { connection, events } = await setup(data);
+  assert.deepEqual(events.at(-1).data.bankNames, ['Example Bank', 'Empty Bank']);
+  assert.equal(new Set(events.at(-1).data.bankAccounts.map(account => account.itemId)).size, 1);
+  connection.dispose();
+});
+test('every bank that needs signing in to again is named, and other failures are not', async () => {
+  const { connection, events } = await setup(signInData());
+  const ready = () => events.at(-1).data;
+  assert.deepEqual(ready().banksToSignIn.map(bank => [bank.id, bank.canManage]), [['item-1', true], ['item-partner', false]]);
+  assert.equal(ready().banksUnavailable.code, 'ITEM_LOGIN_REQUIRED');
+  connection.dispose();
+  const down = fixture(); down.balances = {};
+  const other = await setup(down);
+  const seen = other.events.at(-1).data;
+  assert.deepEqual(seen.banksToSignIn, []); assert.ok(seen.banksUnavailable);
+  other.connection.dispose();
+});
+test('signing in to a bank again asks for a web link and trusts the bank, not the window', async () => {
+  for (const [outcome, fixed, expected] of [['finished', true, true], ['error', true, true], ['closed', false, false], ['finished', false, 'BANK_SIGN_IN_UNFINISHED'], ['error', false, 'BANK_SIGN_IN_UNFINISHED']]) {
+    const data = signInData(); let opened = 0;
+    const { server, connection } = await setup(data, { openBankWindow: async (token, { onOpen }) => {
+      assert.equal(token, 'link-test'); onOpen();
+      if (fixed) data.balances['item-1'] = { accounts: [] };
+      return outcome;
+    } });
+    const attempt = connection.signInToBank('item-1', { onOpen: () => { opened += 1; } });
+    if (typeof expected === 'string') await assert.rejects(attempt, { code: expected }); else assert.equal(await attempt, expected);
+    assert.equal(opened, 1);
+    assert.deepEqual(server.requests.filter(row => row.path === '/create_update_link_token').map(row => row.body), [{ item_id: 'item-1', web: true }]);
+    assert.ok(!paths(server).some(path => path.includes('exchange')));
+    connection.dispose();
+  }
+});
+test('the bank window stays shut for a partner’s bank, a missing bank or an older server', async () => {
+  for (const [id, linkToken, code] of [['item-partner', null, 'BANK_SIGN_IN_NOT_YOURS'], ['item-gone', null, 'BANK_GONE'], ['item-1', { link_token: 'link-phone' }, 'BANK_SIGN_IN_OFF']]) {
+    const data = signInData(); data.linkToken = linkToken;
+    const { connection } = await setup(data, { openBankWindow: async () => assert.fail('opened') });
+    await assert.rejects(connection.signInToBank(id), { code });
+    assert.notEqual(safeMessage({ code }), safeMessage({ code: 'SOMETHING_ELSE' }));
+    connection.dispose();
+  }
+});
+test('signing out while the bank window is open ends it and frees the connection', async () => {
+  let signal; const { connection } = await setup(signInData(), { openBankWindow: (_, options) => { signal = options.signal; return new Promise(resolve => signal.addEventListener('abort', () => resolve('closed'))); } });
+  const pending = assert.rejects(connection.signInToBank('item-1'), { code: 'SESSION_CHANGED' });
+  while (!signal) await new Promise(resolve => setTimeout(resolve, 1));
+  await connection.signOut(); await pending; assert.equal(signal.aborted, true);
+  connection.dispose();
+});
 test('cancelling an invite sends one DELETE for that invite', async () => {
   const { server, connection } = await setup();
   await connection.cancelInvite(invite);
