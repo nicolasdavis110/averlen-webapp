@@ -73,6 +73,13 @@ export function fakeServer(data = fixture()) {
       if (data.householdReply) { const reply = await data.householdReply(); return new Response(JSON.stringify(reply.body), { status: reply.status }); }
       body = data.household;
     }
+    else if (['/api/household/invite', '/api/household/leave'].includes(path) && options.method === 'POST') {
+      const invite = path.endsWith('invite');
+      const reply = data.householdPost ? await data.householdPost(path, options.body ? JSON.parse(options.body) : null)
+        : { status: invite ? 201 : 200, body: invite ? { message: 'Invite created.', invite_token: 'CANDOR-ABCD-2345-WXYZ-6789', email_delivery: 'accepted' } : { message: 'Left household.' } };
+      if (reply.lost) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify(reply.body), { status: reply.status });
+    }
     else if (/^\/api\/household\/(members|invite)\/[^/]+$/.test(path) && options.method === 'DELETE') {
       const reply = data.householdDelete ? await data.householdDelete(path) : { status: 200, body: { message: 'Done.' } };
       return new Response(JSON.stringify(reply.body), { status: reply.status });

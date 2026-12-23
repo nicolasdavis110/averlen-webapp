@@ -81,6 +81,33 @@ const fakeBankWindow = (token, { signal, onOpen }) => new Promise(resolve => {
   signal.addEventListener('abort', () => end('closed'), { once: true });
   setTimeout(() => { onOpen(); document.body.append(box); }, 500);
 });
+// Household: ?household=solo can invite (try fail@, unsent@ or lost@example.com);
+// ?household=member is a partner who can leave; ?household=lapsed has no plan.
+const householdMode = new URLSearchParams(location.search).get('household');
+if (householdMode) {
+  const own = data.household;
+  if (householdMode === 'member') Object.assign(data, { profile: { ...data.profile, household: { ...data.profile.household, is_owner: false }, members: [{ id: data.profile.user.id, is_you: true }, { id: own.members[1].id }] } });
+  else { own.members.length = 1; }
+  if (householdMode === 'lapsed') Object.assign(data.billing, { has_access: false, status: 'expired' });
+  if (householdMode === 'member') own.members.forEach(m => { m.is_owner = !m.is_you; });
+  own.pending_invites = []; own.pending_invite_count = 0;
+  data.householdPost = async (path, body) => {
+    await new Promise(resolve => setTimeout(resolve, 600));
+    if (path.endsWith('leave')) {
+      const id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+      own.household.id = id; own.household.name = 'My Household'; own.members = own.members.filter(m => m.is_you); own.members[0].is_owner = true;
+      data.profile = { ...data.profile, household: { id, name: 'My Household', is_owner: true }, members: data.profile.members.filter(m => m.is_you) };
+      data.billing.household_id = id; data.payload.household_id = id;
+      for (const rows of Object.values(data.payload.changes)) for (const row of rows) if (row.household_id) row.household_id = id;
+      return { status: 200, body: { message: 'Left household.', new_household_id: id } };
+    }
+    if (body.email.startsWith('fail@')) return { status: 429, body: { error: 'Too many invites. Try again later.' } };
+    own.pending_invites = [{ id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', invited_email: body.email, expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString() }]; own.pending_invite_count = 1;
+    if (body.email.startsWith('lost@')) return { lost: true };
+    return { status: 201, body: { invite_token: 'CANDOR-ABCD-2345-WXYZ-6789', email_delivery: body.email.startsWith('unsent@') ? 'failed' : 'accepted' } };
+  };
+  data.householdDelete = async () => { own.pending_invites = []; own.pending_invite_count = 0; return { status: 200, body: { message: 'Invite revoked.' } }; };
+}
 const auth = fakeAuth(), server = fakeServer(data);
 // Question bar stand-in: ?ask=cap, ?ask=off, ?ask=fail or ?ask=slow show those
 // states; ?ask=consent starts with AI questions not turned on yet;

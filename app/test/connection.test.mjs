@@ -544,6 +544,76 @@ test('signing out while the bank window is open ends it and frees the connection
   await connection.signOut(); await pending; assert.equal(signal.aborted, true);
   connection.dispose();
 });
+const soloOwner = () => { const data = fixture(); data.household.members.length = 1; data.household.pending_invites = []; data.household.pending_invite_count = 0; return data; };
+const posts = server => server.requests.filter(row => row.method === 'POST' && /household\/(invite|leave)$/.test(row.path));
+test('inviting sends one cleaned-up email and returns the link to share', async () => {
+  const { server, connection } = await setup(soloOwner());
+  assert.deepEqual(await connection.invite('  New@Example.com '), { email: 'new@example.com', link: 'https://averlen.app/invite/?code=CANDOR-ABCD-2345-WXYZ-6789', emailed: true });
+  assert.deepEqual(posts(server).map(row => [row.path, row.body]), [['/api/household/invite', { email: 'new@example.com' }]]);
+  connection.dispose();
+});
+test('an invite whose email failed still returns the link and says so', async () => {
+  const data = soloOwner(); data.householdPost = async () => ({ status: 201, body: { invite_token: 'CANDOR-ABCD-2345-WXYZ-6789', email_delivery: 'failed' } });
+  const { connection } = await setup(data);
+  assert.equal((await connection.invite('new@example.com')).emailed, false);
+  connection.dispose();
+});
+test('an invite that can’t work is refused before anything is sent', async () => {
+  const waiting = soloOwner(); waiting.household.pending_invite_count = 1;
+  const member = fixture({ owner: false });
+  for (const [data, email, code] of [[soloOwner(), 'nope', 'INVITE_EMAIL'], [soloOwner(), 'TEST@example.com', 'INVITE_SELF'], [fixture(), 'new@example.com', 'HOUSEHOLD_FULL'], [waiting, 'new@example.com', 'INVITE_PENDING'], [member, 'new@example.com', 'NOT_OWNER']]) {
+    const { server, connection } = await setup(data);
+    await assert.rejects(connection.invite(email), { code });
+    assert.equal(posts(server).length, 0);
+    assert.notEqual(safeMessage({ code }), safeMessage({ code: 'SOMETHING_ELSE' }));
+    connection.dispose();
+  }
+});
+test('each failed invite says why and is never sent twice', async () => {
+  for (const [reply, code] of [[{ lost: true }, 'INVITE_UNCONFIRMED'], [{ status: 500, body: { error: 'Failed.' } }, 'INVITE_UNCONFIRMED'], [{ status: 201, body: { invite_token: 'https://evil.example' } }, 'INVITE_UNCONFIRMED'],
+    [{ status: 402, body: { code: 'SUBSCRIPTION_REQUIRED', error: 'Plan.' } }, 'INVITE_PLAN'], [{ status: 429, body: { error: 'Too many.' } }, 'INVITE_LIMIT'], [{ status: 409, body: { error: 'Pending.' } }, 'HOUSEHOLD_CHANGED'], [{ status: 409, body: { code: 'HOUSEHOLD_BUSY', error: 'Busy.' } }, 'HOUSEHOLD_BUSY']]) {
+    const data = soloOwner(); data.householdPost = async () => reply;
+    const { server, connection } = await setup(data);
+    await assert.rejects(connection.invite('new@example.com'), { code });
+    assert.equal(posts(server).length, 1);
+    assert.notEqual(safeMessage({ code }), safeMessage({ code: 'SOMETHING_ELSE' }));
+    connection.dispose();
+  }
+});
+test('leaving confirms identity, rechecks with a fresh token, then leaves once', async () => {
+  const { auth, server, connection } = await setup(fixture({ owner: false }));
+  await connection.leaveHousehold('sample-password');
+  assert.deepEqual(server.requests.slice(-2).map(row => [row.path, row.method]), [['/api/household', 'GET'], ['/api/household/leave', 'POST']]);
+  assert.ok(auth.calls.indexOf('fresh-token') > auth.calls.indexOf('reauthenticate'));
+  connection.dispose();
+});
+test('an owner, or someone whose household changed, can’t leave from here', async () => {
+  const moved = fixture({ owner: false }); moved.household.household.id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  for (const [data, code] of [[fixture(), 'LEAVE_TRANSFER_FIRST'], [soloOwner(), 'LEAVE_TRANSFER_FIRST'], [moved, 'HOUSEHOLD_CHANGED']]) {
+    const { server, connection } = await setup(data);
+    await assert.rejects(connection.leaveHousehold('sample-password'), { code });
+    assert.equal(posts(server).length, 0);
+    connection.dispose();
+  }
+});
+test('leaving is not sent when confirming identity fails', async () => {
+  const { auth, server, connection } = await setup(fixture({ owner: false }));
+  auth.beforeReauthenticate = async () => { throw { code: 'auth/wrong-password' }; };
+  await assert.rejects(connection.leaveHousehold('nope'), { code: 'auth/wrong-password' });
+  assert.equal(posts(server).length, 0);
+  connection.dispose();
+});
+test('a lost or failed leave reports what the server shows, and is never sent twice', async () => {
+  for (const [reply, left, code] of [[{ lost: true }, true, null], [{ status: 500, body: { error: 'Failed.' } }, true, null], [{ lost: true }, false, 'LEAVE_UNCONFIRMED'], [{ status: 502, body: {} }, false, 'LEAVE_UNCONFIRMED'],
+    [{ status: 500, body: { error: 'Failed.' } }, false, 'REQUEST_FAILED'], [{ status: 400, body: { code: 'TRANSFER_OWNERSHIP_FIRST', error: 'Transfer.' } }, false, 'LEAVE_TRANSFER_FIRST'], [{ status: 403, body: { code: 'REAUTH_REQUIRED', error: 'Sign in.' } }, false, 'REAUTH_REQUIRED']]) {
+    const data = fixture({ owner: false });
+    data.householdPost = async () => { if (left) data.household.household.id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'; return reply; };
+    const { server, connection } = await setup(data);
+    if (code) await assert.rejects(connection.leaveHousehold('sample-password'), { code }); else await connection.leaveHousehold('sample-password');
+    assert.equal(posts(server).length, 1);
+    connection.dispose();
+  }
+});
 test('cancelling an invite sends one DELETE for that invite', async () => {
   const { server, connection } = await setup();
   await connection.cancelInvite(invite);
