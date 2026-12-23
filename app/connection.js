@@ -1,7 +1,7 @@
-import { mergeLoanEdits } from '../preview/planning.js?v=733b8189d2';
-import { MAX_HISTORY } from '../preview/conversation.js?v=733b8189d2';
-import { createIdleGuard } from './idle.js?v=733b8189d2';
-import { normalizeSnapshot, normalizeBankAccounts, applyConfirmedChanges } from './data.js?v=733b8189d2';
+import { mergeLoanEdits } from '../preview/planning.js?v=89ee41e8a0';
+import { MAX_HISTORY } from '../preview/conversation.js?v=89ee41e8a0';
+import { createIdleGuard } from './idle.js?v=89ee41e8a0';
+import { normalizeSnapshot, normalizeBankAccounts, applyConfirmedChanges } from './data.js?v=89ee41e8a0';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -91,6 +91,11 @@ export function safeMessage(error) {
     MEMBER_NOT_FOUND: 'That person is no longer in your household. Reload to see who is.',
     BANK_NOT_YOURS: 'Only the person who connected this bank can disconnect it.',
     BANK_NOT_DISCONNECTED: 'This bank couldn’t be disconnected, so it’s still connected. Please try again in a moment.',
+    BANK_SIGN_IN_NOT_YOURS: 'Only the person who connected this bank can sign in to it again.',
+    BANK_SIGN_IN_OFF: 'Signing in to a bank isn’t available on the website yet. Use the iPhone or iPad app for now.',
+    BANK_SIGN_IN_UNFINISHED: 'This bank still needs you to sign in again. Please try once more in a moment.',
+    BANK_WINDOW_FAILED: 'The bank sign-in window couldn’t open. Check your connection, turn off any content blocker for this page and try again.',
+    BANK_GONE: 'This bank is no longer connected. Reload to see your current banks.',
     BANK_UNCONFIRMED: 'We couldn’t confirm whether this bank was disconnected. Check your connection, then open Connected banks again to see.',
     INVITE_NOT_FOUND: 'That invite was already used or cancelled. Reload to see what’s pending.',
   };
@@ -151,7 +156,7 @@ export function bankList(result) {
   });
 }
 
-export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, onState, activity, timeoutMs = 20000, askTimeoutMs = 60000 }) {
+export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, onState, activity, openBankWindow = null, timeoutMs = 20000, askTimeoutMs = 60000 }) {
   if (!/^https:\/\/[^/]+\/?$/.test(baseUrl)) throw new ConnectionError('INVALID_BACKEND');
   let generation = 0, controller = new AbortController(), current = null, snapshot = null, busy = false;
   let locked = false, signingIn = false, suspended = false, signingOut = null, asking = false, askStop = null;
@@ -283,7 +288,14 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
           // Ask every bank at once (each Plaid balance read can take seconds),
           // keeping the listed order. One failure still hides all balances, as
           // before, so a partial total is never shown as the whole picture.
-          const items = await Promise.all(listed.items.slice(0, 10).map(async item => ({ item, response: await request('/get_balances', { method: 'POST', context, body: { item_id: item.item_id } }) })));
+          // Wait for all of them, so every bank that needs signing in to again
+          // is known, not just the first to fail.
+          const listedItems = listed.items.slice(0, 10);
+          const reads = await Promise.allSettled(listedItems.map(async item => ({ item, response: await request('/get_balances', { method: 'POST', context, body: { item_id: item.item_id } }) })));
+          normalized.banksToSignIn = bankList({ items: listedItems.filter((_, i) => reads[i].reason?.code === 'ITEM_LOGIN_REQUIRED') });
+          const failure = reads.find(read => read.status === 'rejected');
+          if (failure) throw failure.reason;
+          const items = reads.map(read => read.value);
           normalized.bankAccounts = normalizeBankAccounts(items);
           normalized.bankReadAt = Date.now();
         } catch (error) {
@@ -612,6 +624,38 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         // Averlen's own error means it stopped. With no answer from Averlen,
         // the server may still be working on it.
         throw new ConnectionError(failure.fromAverlen ? 'BANK_NOT_DISCONNECTED' : 'BANK_UNCONFIRMED', failure.status);
+      } finally { busy = false; }
+    },
+    // Opens Plaid's window to sign in to a bank again, then asks the bank for
+    // balances, which is the proof that it worked. Resolves false if the person
+    // closed the window. onOpen runs just before the window appears.
+    async signInToBank(bankId, { onOpen } = {}) {
+      if (busy) throw new ConnectionError('REQUEST_BUSY');
+      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      if (!openBankWindow) throw new ConnectionError('BANK_SIGN_IN_OFF');
+      const context = capture();
+      busy = true;
+      try {
+        const bank = bankList(await request('/list_connected_accounts', { method: 'POST', context, body: {} })).find(row => row.id === bankId);
+        if (!bank) throw new ConnectionError('BANK_GONE');
+        if (!bank.canManage) throw new ConnectionError('BANK_SIGN_IN_NOT_YOURS');
+        const link = await request('/create_update_link_token', { method: 'POST', context, body: { item_id: bankId, web: true } });
+        // An older server would send the iPhone app's kind of link.
+        if (link.web !== true || typeof link.link_token !== 'string' || !link.link_token) throw new ConnectionError('BANK_SIGN_IN_OFF');
+        let outcome;
+        try { outcome = await openBankWindow(link.link_token, { signal: context.signal, onOpen }); }
+        catch { assertCurrent(context); throw new ConnectionError('BANK_WINDOW_FAILED'); }
+        assertCurrent(context);
+        if (outcome === 'closed') return false;
+        // Plaid can also end with an error for a bank that is already fine, so
+        // the bank's own answer decides, not how the window closed.
+        try { await request('/get_balances', { method: 'POST', context, body: { item_id: bankId } }); }
+        catch (error) {
+          if (error.code === 'SESSION_CHANGED' || error.status === 401) throw error;
+          if (outcome !== 'finished' || error.code === 'ITEM_LOGIN_REQUIRED') throw new ConnectionError('BANK_SIGN_IN_UNFINISHED');
+          // Signed in, but the balances are slow or unavailable for now.
+        }
+        return true;
       } finally { busy = false; }
     },
     dispose() { unsubscribe(); idle?.stop(); clear(); },

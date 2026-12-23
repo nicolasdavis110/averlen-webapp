@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=733b8189d2';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=733b8189d2';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=733b8189d2';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=733b8189d2';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=733b8189d2';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=733b8189d2';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=733b8189d2';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=89ee41e8a0';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=89ee41e8a0';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=89ee41e8a0';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=89ee41e8a0';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=89ee41e8a0';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=89ee41e8a0';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=89ee41e8a0';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=733b8189d2';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=89ee41e8a0';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -2109,7 +2109,7 @@ function settings() {
   main.innerHTML = `<div class="settings-stack"><button class="card profile-card" data-action="manage-account"><span class="avatar" aria-hidden="true">${esc(initials)}</span><span><strong>${esc(name)}</strong><small>Account, plan, and household</small><span class="plan-badge">${icon(badge.glyph)}${badge.label}</span></span>${chevron}</button>
 <div class="settings-columns"><div class="settings-column"><div class="section-label">PROFILE &amp; APPEARANCE</div><section class="card settings-card">${setting('profile', 'family', 'Profile name', 'Change the name your household sees')}${settingsRow(state.theme === 'light' ? 'moon' : 'sun', 'Appearance', `${state.theme === 'light' ? 'Light' : 'Dark'} · choose how Averlen looks in this browser`, 'data-theme-action')}</section>
 <div class="section-label">HOUSEHOLD</div><section class="card settings-card">${settingsRow('family', 'Household', live ? `${profile.members.length} member${profile.members.length === 1 ? '' : 's'} · ${profile.household.is_owner ? 'see who’s in it, remove someone or cancel an invite' : 'see who’s in it'}` : 'Sample account · solo household', 'data-action="household"')}</section>
-<div class="section-label">MONEY &amp; DATA</div><section class="card settings-card">${settingsRow('bank', 'Connected banks', live && live.banksUnavailable ? 'Balances couldn’t load right now · see or disconnect your banks' : live && !live.billing.hasAccess ? 'See or disconnect your banks' : banks.length ? `${banks.length} connected · ${esc(banks.slice(0, 2).join(', '))}${banks.length > 2 ? '…' : ''}` : 'No banks connected', 'data-action="banks-info"')}${setting('deleted', 'repeat', 'Recently Deleted', 'Restore a transaction or delete it forever')}${settingsRow('arrowOut', 'Export your data', 'Download a portable copy of your saved records', 'data-action="manage-account"')}${live ? '' : settingsRow('repeat', 'Reset sample changes', 'Restore the original transactions, accounts, and plans', 'data-action="reset-sample"')}</section>
+<div class="section-label">MONEY &amp; DATA</div><section class="card settings-card">${settingsRow('bank', 'Connected banks', live?.banksToSignIn.some(bank => bank.canManage) ? `${esc(live.banksToSignIn.find(bank => bank.canManage).name)} needs you to sign in again` : live && live.banksUnavailable ? 'Balances couldn’t load right now · see or disconnect your banks' : live && !live.billing.hasAccess ? 'See or disconnect your banks' : banks.length ? `${banks.length} connected · ${esc(banks.slice(0, 2).join(', '))}${banks.length > 2 ? '…' : ''}` : 'No banks connected', 'data-action="banks-info"')}${setting('deleted', 'repeat', 'Recently Deleted', 'Restore a transaction or delete it forever')}${settingsRow('arrowOut', 'Export your data', 'Download a portable copy of your saved records', 'data-action="manage-account"')}${live ? '' : settingsRow('repeat', 'Reset sample changes', 'Restore the original transactions, accounts, and plans', 'data-action="reset-sample"')}</section>
 <div class="section-label account-label">ACCOUNT &amp; PRIVACY</div><section class="card settings-card">${settingsRow('shield', 'Saved data & account', 'Review your plan and saved data', 'data-action="manage-account"')}${askChoiceListed() ? settingsRow('spark', 'AI questions', 'See whether they’re on, or turn them off', 'data-action="ai-questions"') : ''}</section>
 <section class="card settings-card">${settingsRow('shield', 'Delete account', 'Review what will be permanently removed', 'data-action="delete-account"')}</section>
 <button class="button sign-out" data-action="logout">Sign out</button><p class="settings-footer">${live ? 'Averlen for the web' : 'Averlen web preview · Sample data, resets on reload'}</p></div>
@@ -2176,8 +2176,8 @@ function confirmRemoveMember(member) {
   });
 }
 // Connected banks: read fresh from the server each time it opens, so a bank
-// whose balances couldn't load is still listed. Connecting or signing in to a
-// bank again stays in the iPhone or iPad app for now.
+// whose balances couldn't load is still listed. Connecting a new bank stays in
+// the iPhone or iPad app for now.
 async function showBanks() {
   const live = state.liveData;
   if (!live || !liveConnection) { openDialog('Connected banks', '<p class="subtle">The sample connects to two fictional institutions, First Horizon and Apex Card. No real bank is connected in this preview.</p>'); return; }
@@ -2188,13 +2188,42 @@ async function showBanks() {
   catch (error) { if (loading.isConnected && dialog.open) openDialog('Connected banks', `<p class="form-error" role="alert">${esc(liveMessage(error))}</p><div class="button-row"><button class="button" data-action="banks-info">Try again</button></div>`); return; }
   if (!loading.isConnected || !dialog.open) return;
   const accountRow = account => `<div class="definition"><span>${esc(account.name)}${account.mask ? ` ••${esc(account.mask)}` : ''}</span><strong>${esc(bankGroup[account.type])}</strong></div>`;
+  const toSignIn = new Set(live.banksToSignIn.map(bank => bank.id));
+  const signInRow = (bank, index) => `<div class="definition"><span>${bank.canManage ? 'This bank needs you to sign in again.' : 'Your partner needs to sign in to this bank again.'}</span>${bank.canManage ? `<button class="button primary small" data-bank-sign-in="${index}" aria-label="Sign in to ${esc(bank.name)} again">Sign in again</button>` : ''}</div>`;
   const bankSection = (bank, index) => {
     const label = bank.canManage ? `<button class="button danger small" data-disconnect-bank="${index}" aria-label="Disconnect ${esc(bank.name)}">Disconnect</button>` : '<small class="subtle">Connected by your partner</small>';
-    return `<div class="bank-heading"><h3 class="dialog-subhead">${esc(bank.name)}</h3>${label}</div>${live.bankAccounts.filter(account => account.itemId === bank.id).map(accountRow).join('')}`;
+    return `<div class="bank-heading"><h3 class="dialog-subhead">${esc(bank.name)}</h3>${label}</div>${toSignIn.has(bank.id) ? signInRow(bank, index) : ''}${live.bankAccounts.filter(account => account.itemId === bank.id).map(accountRow).join('')}`;
   };
   const partners = banks.some(bank => !bank.canManage);
-  openDialog('Connected banks', `${live.banksUnavailable && banks.length ? '<p class="preview-note">Bank balances couldn’t be loaded right now, so accounts aren’t listed. Your saved records are unaffected.</p>' : ''}${banks.length ? banks.map(bankSection).join('') : '<p class="subtle">No banks are connected to your household.</p>'}<p class="note">${partners ? 'Only the person who connected a bank can disconnect it. ' : ''}To connect a bank or sign in to one again, use the iPhone or iPad app.</p>`);
+  openDialog('Connected banks', `${live.banksUnavailable && banks.length ? '<p class="preview-note">Bank balances couldn’t be loaded right now, so accounts aren’t listed. Your saved records are unaffected.</p>' : ''}${banks.length ? banks.map(bankSection).join('') : '<p class="subtle">No banks are connected to your household.</p>'}<p class="note">${partners ? 'Only the person who connected a bank can disconnect it. ' : ''}To connect another bank, use the iPhone or iPad app.</p><p id="bank-error" role="alert" class="form-error"></p>`);
+  dialog.querySelectorAll('[data-bank-sign-in]').forEach(button => button.addEventListener('click', () => { void signInToBank(banks[Number(button.dataset.bankSignIn)], button); }));
   dialog.querySelectorAll('[data-disconnect-bank]').forEach(button => button.addEventListener('click', () => confirmDisconnectBank(banks[Number(button.dataset.disconnectBank)])));
+}
+// Plaid's window opens on top of the page, so our own dialog has to close
+// first: while a dialog is open, nothing outside it can be used.
+async function signInToBank(bank, button) {
+  const close = document.querySelector('#close-dialog'), body = dialog.querySelector('#dialog-body');
+  const buttons = [close, ...body.querySelectorAll('button')], live = state.liveData;
+  buttons.forEach(item => { item.disabled = true; }); dialog.dataset.busy = 'true';
+  body.querySelector('#bank-error').textContent = '';
+  const finish = showButtonProgress(button, 'Opening…');
+  const unlock = () => { close.disabled = false; delete dialog.dataset.busy; };
+  try {
+    const signedIn = await liveConnection.signInToBank(bank.id, { onOpen() { unlock(); dialog.close(); } });
+    unlock();
+    if (!signedIn) { if (live === state.liveData) void showBanks(); return; }
+    openDialog('Signed in', `<p class="subtle" role="status">You’re signed in to ${esc(bank.name)} again. Reloading your records…</p>`);
+    try { await liveConnection.refresh(); } catch { /* the page shows its own load error */ }
+    if (state.phase === 'ready') openDialog('Signed in', `<p class="subtle">You’re signed in to ${esc(bank.name)} again.</p><p class="note">Transactions you missed can take up to a day to appear.</p>`);
+    announce(`Signed in to ${bank.name} again.`);
+  } catch (error) {
+    unlock();
+    // Signed out or switched account meanwhile: that page speaks for itself.
+    if (live !== state.liveData) return;
+    if (dialog.open && button.isConnected) { finish(); buttons.forEach(item => { item.disabled = false; }); }
+    else await showBanks();
+    const target = dialog.querySelector('#bank-error'); if (target) target.textContent = liveMessage(error);
+  }
 }
 function confirmDisconnectBank(bank) {
   if (!bank) return;
@@ -2318,7 +2347,7 @@ function openDialog(title, body) {
   updateSaveControls();
 }
 function openAbout() {
-  if (isLivePage) { openDialog('Averlen on the web', '<p class="subtle">Your saved Averlen records are available here using your existing account. Manage categories, rules, and deleted transactions in Settings. You can also manage your AI sharing choice, ask questions where available, export records and request account deletion. You can disconnect a bank in Settings. Connecting banks and entering transactions remain in the iPhone or iPad app.</p><p class="note">Account deletion and data export use the same server permissions as the app and require you to confirm your identity.</p>'); return; }
+  if (isLivePage) { openDialog('Averlen on the web', '<p class="subtle">Your saved Averlen records are available here using your existing account. Manage categories, rules, and deleted transactions in Settings. You can also manage your AI sharing choice, ask questions where available, export records and request account deletion. In Settings you can disconnect a bank, or sign in to one again when it asks. Connecting new banks and entering transactions remain in the iPhone or iPad app.</p><p class="note">Account deletion and data export use the same server permissions as the app and require you to confirm your identity.</p>'); return; }
   openDialog('Averlen for the web', `<p class="subtle">Explore Home, Activity, Trends, Wealth, and account management using synthetic data. Sample changes reset on reload.</p><p class="note">Live sign-in, bank access, and actual account deletion are not connected. The login screen and deletion sequence demonstrate those flows without asking for real credentials.</p><div class="button-row">${state.session ? '<a href="#settings" class="button">Preview settings</a><a href="#account" class="button">Account management</a>' : '<button class="button primary" data-action="start-demo">Explore sample account</button>'}</div>`);
 }
 

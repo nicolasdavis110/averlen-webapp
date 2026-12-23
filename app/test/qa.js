@@ -2,6 +2,7 @@
 import { ASK_NOTICE_VERSION } from '../../preview/ask-notice.js';
 import { attachLiveConnection } from '../../preview/app.js';
 import { createConnection, safeMessage } from '../connection.js';
+import { openBankWindow } from '../plaid.js';
 import { fakeAuth, fakeServer, fixture } from './fixtures.mjs';
 
 if (!['127.0.0.1', 'localhost'].includes(location.hostname)) throw new Error('Local QA only');
@@ -53,17 +54,33 @@ if (['?plans', '?reviews'].includes(location.search)) {
   };
 }
 // Banks: ?banks=mixed adds a partner's bank and one whose balances fail;
-// ?banks=fail makes disconnecting fail.
+// ?banks=fail makes disconnecting fail. Signing in again uses a stand-in window
+// with buttons for each way it can end; ?banks=plaid opens Plaid's real window
+// with a made-up token, which Plaid refuses, to check that the page allows it.
 const bankMode = new URLSearchParams(location.search).get('banks');
 if (bankMode) {
   data.items.push({ item_id: 'item-2', institution_name: 'Partner <em>Credit</em> Union', can_manage: false }, { item_id: 'item-3', institution_name: 'Needs Sign-in Bank', can_manage: true });
   data.balances['item-2'] = { accounts: [] };
-  if (bankMode === 'fail') data.balances['item-3'] = { accounts: [] };
+  // Plaid shows its error page only for a token of the right shape.
+  if (bankMode === 'plaid') data.linkToken = { web: true, link_token: 'link-production-00000000-0000-4000-8000-000000000000' };
+  data.balances['item-3'] = { code: 'ITEM_LOGIN_REQUIRED', error: 'Failed to get balances' };
   data.disconnect = async () => {
     await new Promise(resolve => setTimeout(resolve, 900));
     return bankMode === 'fail' ? { status: 502, body: { error: 'Could not disconnect.' } } : { status: 200, body: { success: true } };
   };
 }
+const fakeBankWindow = (token, { signal, onOpen }) => new Promise(resolve => {
+  const box = document.createElement('div'); box.id = 'qa-bank-window';
+  box.style.cssText = 'position:fixed;inset:20% 10%;background:#fff;color:#000;padding:30px;z-index:9999';
+  const end = outcome => { box.remove(); resolve(outcome); };
+  for (const outcome of ['finished', 'closed', 'error']) {
+    const button = document.createElement('button'); button.textContent = `QA ${outcome}`;
+    button.onclick = () => { if (outcome === 'finished') data.balances['item-3'] = { accounts: [] }; end(outcome); };
+    box.append(button);
+  }
+  signal.addEventListener('abort', () => end('closed'), { once: true });
+  setTimeout(() => { onOpen(); document.body.append(box); }, 500);
+});
 const auth = fakeAuth(), server = fakeServer(data);
 // Question bar stand-in: ?ask=cap, ?ask=off, ?ask=fail or ?ask=slow show those
 // states; ?ask=consent starts with AI questions not turned on yet;
@@ -120,6 +137,6 @@ data.ask = async ({ question, revision: pageRevision, history = [], context = ''
   return { status: 200, body: { answer: plain, outcome: 'answered', editQuestion: 'Show my net spending in the “Dining” category for October 2026?', details: ['Synthetic detail <em>raw</em>', 'After refunds'], context: `qa-token-${globalThis.__qaAsks.length}`, ...(askMode === 'plain' ? {} : { blocks }), notices: askMode === 'partial' ? ['Records start on October 10, so only part of October is shown.'] : [], cap_reached: askMode === 'cap', resets_at: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString() } };
 };
 attachLiveConnection({ enabled: true, appleEnabled: true, questionsEnabled: !['rollback', 'rollback-error'].includes(askMode) }, onState => createConnection({
-  auth, baseUrl: 'https://backend.example', fetchImpl: server.fetchImpl, deviceId: async () => 'local-qa',
+  auth, baseUrl: 'https://backend.example', fetchImpl: server.fetchImpl, deviceId: async () => 'local-qa', openBankWindow: bankMode === 'plaid' ? openBankWindow : fakeBankWindow,
   onState: event => { onState(event); document.querySelector('.preview-banner>span').prepend('LOCAL QA · SYNTHETIC DATA · '); },
 }), safeMessage);

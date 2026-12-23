@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const site = fileURLToPath(new URL('..', import.meta.url));
 export const files = [
-  'index.html', 'app/bootstrap.js', 'app/config.js', 'app/connection.js', 'app/data.js', 'app/firebase.js', 'app/idle.js',
+  'index.html', 'app/bootstrap.js', 'app/config.js', 'app/connection.js', 'app/data.js', 'app/firebase.js', 'app/idle.js', 'app/plaid.js',
   'preview/index.html', 'preview/app.js', 'preview/settings.js', 'preview/model.js', 'preview/demo.js', 'preview/planning.js', 'preview/retirement-income.js', 'preview/money-ahead.js', 'preview/subscriptions.js', 'preview/subscription-patterns.js', 'preview/ask-notice.js', 'preview/conversation.js', 'preview/styles.css',
 ];
 // Relative .js/.css references: JS import specifiers and HTML src/href.
