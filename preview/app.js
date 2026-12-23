@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=5528b25a96';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=5528b25a96';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=5528b25a96';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=5528b25a96';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=5528b25a96';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=5528b25a96';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=5528b25a96';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=80f764988c';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=80f764988c';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=80f764988c';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=80f764988c';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=80f764988c';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=80f764988c';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=80f764988c';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=5528b25a96';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=80f764988c';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -70,9 +70,10 @@ const money = cents => minus(Math.abs(cents) >= 100 || cents === 0 ? wholeCurren
 // Exact amounts where the app uses asCurrency (transaction detail, chart scrubbing).
 const exactMoney = cents => minus(currency.format(cents / 100));
 const roundMoney = money;
-const compact = cents => Math.abs(cents) >= 100000 ? `$${(cents / 100000).toFixed(1).replace(/\.0$/, '')}K` : roundMoney(cents);
+const compact = cents => Math.abs(cents) >= 99950 ? shortDollars(cents / 100) : roundMoney(cents);
 const longMonth = month => new Date(`${month}-01T12:00:00`).toLocaleDateString('en-US', { month: 'long' });
 const dateLabel = iso => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const fullDate = iso => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const monthLabel = month => new Date(`${month}-01T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 const shortMonth = month => new Date(`${month}-01T12:00:00`).toLocaleDateString('en-US', { month: 'short' });
 // A tab can stay open past midnight, or into a new month. These are
@@ -1011,7 +1012,7 @@ function activity() {
   document.querySelector('#category-filter').addEventListener('change', event => { state.category = event.target.value; activityRows(); });
   document.querySelector('#type-filter').addEventListener('change', event => { state.type = event.target.value; activityRows(); });
   const skipped = state.liveData?.skippedTransactions || 0;
-  if (skipped) main.insertAdjacentHTML('beforeend', `<p class="note">${skipped === 1 ? '1 saved transaction couldn’t be read' : `${skipped} saved transactions couldn’t be read`} and isn’t shown here. It’s still in the app on your iPhone or iPad.</p>`);
+  if (skipped) main.insertAdjacentHTML('beforeend', `<p class="note">${skipped === 1 ? '1 saved transaction couldn’t be read and isn’t shown here. It’s' : `${skipped} saved transactions couldn’t be read and aren’t shown here. They’re`} still in the app on your iPhone or iPad.</p>`);
   activityRows();
 }
 function clearActivity() {
@@ -1029,7 +1030,8 @@ function activityRows() {
   toggle.hidden = !hidden && !visit?.includeHidden;
   toggle.textContent = visit?.includeHidden ? 'Use Trends filters' : `Show hidden (${hidden})`;
   const total = totals(data);
-  const amount = state.type === 'transfers' ? '' : state.type === 'income' ? ` · ${exactMoney(total.income)} income` : ` · ${exactMoney(total.spending)} spent`;
+  const only = flow => data.length > 0 && data.every(tx => flowOf(tx) === flow);
+  const amount = state.type === 'transfers' ? '' : only('excluded') ? ' · Not counted in spending' : state.type === 'income' || only('income') ? ` · ${exactMoney(total.income)} income` : ` · ${exactMoney(total.spending)} spent`;
   const scope = visit?.planIDs ? ' · Subscription charges' : visit?.source === 'trends' ? (visit.includeHidden ? ' · Including hidden charges' : ' · Counted in Trends') : '';
   document.querySelector('#result-count').textContent = `${data.length} ${state.liveData ? '' : 'sample '}transaction${data.length === 1 ? '' : 's'}${amount} · ${allDates ? 'All dates' : period}${scope}${transfers ? ` · ${transfers} transfer${transfers === 1 ? '' : 's'} hidden` : ''}`;
   const groups = new Map();
@@ -1052,6 +1054,7 @@ function drawTrendLine(points, max) {
   if (!svg || !points.length) return;
   const draw = () => {
     const box = bars.getBoundingClientRect();
+    if (!box.width) return; // Already off the page.
     const plot = parseFloat(getComputedStyle(bars).getPropertyValue('--plot')) || 213;
     const xy = points.map(point => {
       const button = bars.querySelector(`.bar-button[data-month="${point.month}"]`);
@@ -1138,15 +1141,7 @@ function trends() {
   }));
 }
 // ── Wealth (mirrors WealthView.swift: hero, Progress, Next steps, Accounts) ──
-// Same "$1.1M" / "$12.5K" rules as Double.asCompactCurrency on iOS.
-function compactDollars(value) {
-  if (!Number.isFinite(value)) return '—';
-  const abs = Math.abs(value), sign = value < 0 ? '-' : '';
-  if (abs >= 1e6) { const m = abs / 1e6; return `${sign}$${Number.isInteger(m) ? m.toFixed(0) : m.toFixed(1)}M`; }
-  if (abs >= 1e4) { const k = abs / 1e3; return `${sign}$${Number.isInteger(k) ? k.toFixed(0) : k.toFixed(1)}K`; }
-  if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
-  return `${sign}$${abs.toFixed(0)}`;
-}
+const compactDollars = shortDollars;
 const dollars = value => roundMoney(Math.round(value * 100));
 const monthYear = date => date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 const isoMonthYear = iso => monthYear(new Date(`${iso}T12:00:00`));
@@ -1191,7 +1186,7 @@ function wealthModel() {
   const allPoints = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   const historyRange = state.historyRange ?? defaultWealthRange(allPoints);
   const points = wealthWindow(allPoints, historyRange);
-  const groups = groupOrder.map(([title, asset, glyph]) => ({ title, asset, glyph, accounts: entries.filter(entry => entry.group === title && Math.abs(entry.cents) >= 1) })).filter(group => group.accounts.length);
+  const groups = groupOrder.map(([title, asset, glyph]) => ({ title, asset, glyph, accounts: entries.filter(entry => entry.group === title && (entry.manual || Math.abs(entry.cents) >= 1)) })).filter(group => group.accounts.length);
   const latest = points.at(-1);
   const totals = current ? shown : { assets: latest?.assets ?? 0, liabilities: latest?.liabilities ?? 0 };
   const change = points.length >= 2 ? { cents: points.at(-1).cents - points[0].cents, percent: points[0].cents >= 10000 && latest.cents > 0 && latest.cents < 11 * points[0].cents ? (points.at(-1).cents - points[0].cents) / Math.abs(points[0].cents) * 100 : null, start: points[0].date } : null;
@@ -1314,13 +1309,14 @@ function showAccount(id) {
   if (!account) return;
   if (account.manual && !state.liveData) { showManualAccount(wealthAccounts.find(row => row.id === id)); return; }
   const share = model.lens.active && model.current ? model.lens.percentFor(account.id) : 100;
-  openDialog(account.name, `<p class="subtle">${esc(account.detail)}</p><div class="dialog-value">${roundMoney(account.cents)}</div>${account.name !== account.originalName ? `<div class="definition"><span>Bank name</span><strong>${esc(account.originalName)}</strong></div>` : ''}<div class="definition"><span>Group</span><strong>${esc(account.group)}</strong></div><div class="definition"><span>Net worth</span><strong>${account.asset ? 'Asset' : 'Liability'}</strong></div>${share < 100 ? `<div class="definition"><span>Your ${Math.round(share)}%</span><strong>${roundMoney(Math.round(account.cents * share / 100))}</strong></div>` : ''}${account.updatedAt ? `<div class="definition"><span>Last updated</span><strong>${dateLabel(account.updatedAt.slice(0, 10))}</strong></div>` : ''}<p class="note">${state.liveData ? 'Rename, edit, or remove accounts in the iPhone or iPad app.' : 'This is a synthetic account; no bank is connected.'}</p>`);
+  const updated = account.updatedAt && localDay(account.updatedAt);
+  openDialog(account.name, `<p class="subtle">${esc(account.detail)}</p><div class="dialog-value">${roundMoney(account.cents)}</div>${account.name !== account.originalName ? `<div class="definition"><span>Bank name</span><strong>${esc(account.originalName)}</strong></div>` : ''}<div class="definition"><span>Group</span><strong>${esc(account.group)}</strong></div><div class="definition"><span>Net worth</span><strong>${account.asset ? 'Asset' : 'Liability'}</strong></div>${share < 100 ? `<div class="definition"><span>Your ${Math.round(share)}%</span><strong>${roundMoney(Math.round(account.cents * share / 100))}</strong></div>` : ''}${updated ? `<div class="definition"><span>Last updated</span><strong>${fullDate(updated)}</strong></div>` : ''}<p class="note">${state.liveData ? 'Rename, edit, or remove accounts in the iPhone or iPad app.' : 'This is a synthetic account; no bank is connected.'}</p>`);
 }
 function showOwnership() {
   const model = wealthModel(), { lens } = model;
   if (state.liveData) {
     const body = lens.active
-      ? `<p class="subtle">Your household uses ${lens.label === '50% share' ? 'an even 50/50 split' : 'a split set account by account'}. “Your share” applies your percentage to every balance; Household shows the full picture. Both are true.</p>${model.current ? model.entries.filter(entry => Math.abs(entry.cents) >= 1).map(entry => `<div class="definition"><span>${esc(entry.name)}</span><strong>${Math.round(lens.percentFor(entry.id))}%</strong></div>`).join('') : '<p class="note">Account percentages appear when bank balances are available.</p>'}`
+      ? `<p class="subtle">Your household uses ${lens.label === '50% share' ? 'an even 50/50 split' : 'a split set account by account'}. “Your share” applies your percentage to every balance; Household shows the full picture. Both are true.</p>${model.current ? model.entries.filter(entry => entry.manual || Math.abs(entry.cents) >= 1).map(entry => `<div class="definition"><span>${esc(entry.name)}</span><strong>${Math.round(lens.percentFor(entry.id))}%</strong></div>`).join('') : '<p class="note">Account percentages appear when bank balances are available.</p>'}`
       : `<p class="subtle">Show your share of the household picture, account by account. ${parseOwnership(state.liveData.plans.ownership) ? 'Your household’s split is waiting for your household details. Open Wealth in the iPhone or iPad app once to finish setting it up.' : 'Set up an ownership split from Wealth in the iPhone or iPad app.'}</p>`;
     openDialog('Ownership split', `${body}<p class="note">Splits are a display lens. They never change balances or history, and changes are made in the iPhone or iPad app.</p>`);
     return;
@@ -2598,10 +2594,10 @@ document.addEventListener('click', event => {
     else location.hash = 'activity';
   }
   const txButton = event.target.closest('[data-tx]');
-  if (txButton && state.liveData) { const tx = rows.find(row => row.id === txButton.dataset.tx); openDialog(tx.merchant, `<p class="subtle">${dateLabel(tx.date)} · ${esc(catFor(tx.category).name)}</p><div class="dialog-value">${tx.income ? '+' : '−'}${exactMoney(tx.cents)}</div><p class="note">${esc(tx.note || '')}</p><p class="note">This saved transaction is read-only on the website. Edit it in the iPhone or iPad app.</p>${trackButton(tx)}`); return; }
+  if (txButton && state.liveData) { const tx = rows.find(row => row.id === txButton.dataset.tx); openDialog(tx.merchant, `<p class="subtle">${fullDate(tx.date)} · ${esc(catFor(tx.category).name)}</p><div class="dialog-value">${tx.income ? '+' : '−'}${exactMoney(tx.cents)}</div><p class="note">${esc(tx.note || '')}</p><p class="note">This saved transaction is read-only on the website. Edit it in the iPhone or iPad app.</p>${trackButton(tx)}`); return; }
   if (txButton) {
     const tx = rows.find(row => row.id === txButton.dataset.tx);
-    openDialog(tx.merchant, `<p class="subtle">${dateLabel(tx.date)} · Sample transaction</p><div class="dialog-value ${tx.income ? 'positive' : ''}">${tx.income ? '+' : '−'}${exactMoney(tx.cents)}</div><label for="edit-category" class="dialog-label">Category</label><select id="edit-category">${categories.filter(cat => (cat.id === 'income') === tx.income).map(cat => `<option value="${esc(cat.id)}" ${cat.id === tx.category ? 'selected' : ''}>${esc(cat.name)}</option>`).join('')}</select><p class="note">Try a different category. This changes sample data in this browser only and resets on reload.</p><div class="button-row"><button class="button primary" id="save-category">Save sample category</button>${trackButton(tx)}</div>`);
+    openDialog(tx.merchant, `<p class="subtle">${fullDate(tx.date)} · Sample transaction</p><div class="dialog-value ${tx.income ? 'positive' : ''}">${tx.income ? '+' : '−'}${exactMoney(tx.cents)}</div><label for="edit-category" class="dialog-label">Category</label><select id="edit-category">${categories.filter(cat => (cat.id === 'income') === tx.income).map(cat => `<option value="${esc(cat.id)}" ${cat.id === tx.category ? 'selected' : ''}>${esc(cat.name)}</option>`).join('')}</select><p class="note">Try a different category. This changes sample data in this browser only and resets on reload.</p><div class="button-row"><button class="button primary" id="save-category">Save sample category</button>${trackButton(tx)}</div>`);
     document.querySelector('#save-category').addEventListener('click', () => { tx.category = document.querySelector('#edit-category').value; dialog.close(); render(); announce('Sample category updated.'); });
   }
   const accountButton = event.target.closest('[data-account]');
