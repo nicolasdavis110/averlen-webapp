@@ -107,6 +107,10 @@ complete new set of files instead of mixing old and new modules. The
 `version.test.mjs` test fails when the stamps are out of date. Pages themselves
 can still be cached for up to ten minutes; a reload shows the new release.
 
+Household: owners can invite a partner, cancel an invite or remove them, and
+partners can leave. Joining and transferring ownership stay in the iPhone or
+iPad app. QA: `?household=solo|member|lapsed`.
+
 The local-only `app/test/qa.js` harness injects a fake Firebase adapter and
 synthetic server responses and refuses to run outside loopback hosts. It does
 not call Firebase or the production backend. Do not present its screenshots as

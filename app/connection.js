@@ -1,7 +1,7 @@
-import { mergeLoanEdits } from '../preview/planning.js?v=d456dd6dd1';
-import { MAX_HISTORY } from '../preview/conversation.js?v=d456dd6dd1';
-import { createIdleGuard } from './idle.js?v=d456dd6dd1';
-import { normalizeSnapshot, normalizeBankAccounts, applyConfirmedChanges } from './data.js?v=d456dd6dd1';
+import { mergeLoanEdits } from '../preview/planning.js?v=949c7e7837';
+import { MAX_HISTORY } from '../preview/conversation.js?v=949c7e7837';
+import { createIdleGuard } from './idle.js?v=949c7e7837';
+import { normalizeSnapshot, normalizeBankAccounts, applyConfirmedChanges } from './data.js?v=949c7e7837';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -97,6 +97,15 @@ export function safeMessage(error) {
     BANK_WINDOW_FAILED: 'The bank sign-in window couldn’t open. Check your connection, turn off any content blocker for this page and try again.',
     BANK_GONE: 'This bank is no longer connected. Reload to see your current banks.',
     BANK_UNCONFIRMED: 'We couldn’t confirm whether this bank was disconnected. Check your connection, then open Connected banks again to see.',
+    INVITE_EMAIL: 'Enter a full email address, like name@example.com.',
+    INVITE_SELF: 'That’s your own email. Enter the one your partner signs in to Averlen with.',
+    INVITE_PENDING: 'An invite is already waiting. Cancel it before sending another.',
+    INVITE_PLAN: 'Inviting someone needs an active Averlen plan. Manage your plan in the iPhone or iPad app.',
+    INVITE_LIMIT: 'Too many invites were sent in the last hour. Please try again later.',
+    INVITE_UNCONFIRMED: 'We couldn’t confirm whether the invite was created. Open Household again: if it’s listed there, cancel it and send a new one.',
+    HOUSEHOLD_FULL: 'Your household already has two people.',
+    LEAVE_TRANSFER_FIRST: 'You own this household. Transfer ownership to your partner in the iPhone or iPad app before leaving.',
+    LEAVE_UNCONFIRMED: 'We couldn’t confirm whether you left. Check your connection, then reload Averlen to see.',
     INVITE_NOT_FOUND: 'That invite was already used or cancelled. Reload to see what’s pending.',
   };
   return messages[error?.code] || (error?.status === 401 ? 'Your sign-in expired. Please sign in again.' : 'Could not finish this request. Please try again.');
@@ -128,6 +137,13 @@ const consentResult = result => ({
   revision: typeof result.revision === 'string' ? result.revision : '',
   noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '',
 });
+
+// The page people open to join. The code is the invite itself, so a reply that
+// isn't in the server's format is refused rather than shown as a link.
+export function inviteLink(code) {
+  if (typeof code !== 'string' || !/^CANDOR(-[2-9A-HJKMNP-Z]{4}){4}$/.test(code)) throw new ConnectionError('INVITE_UNCONFIRMED');
+  return `https://averlen.app/invite/?code=${code}`;
+}
 
 // The server's household answer, kept to what the page shows. Text fields are
 // shown escaped by the page; ids are checked here.
@@ -574,6 +590,67 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
           throw error;
         }
         return member;
+      } finally { busy = false; }
+    },
+    // Owner only: creates the household's one partner invite. The server emails
+    // it and returns the code once, so the link can be copied only now. Never
+    // sent twice: after a lost reply, the pending invite shows in Household.
+    async invite(email) {
+      if (busy) throw new ConnectionError('REQUEST_BUSY');
+      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      const to = String(email || '').trim().toLowerCase();
+      if (to.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new ConnectionError('INVITE_EMAIL');
+      if (to === String(snapshot.profile.user.email || '').toLowerCase()) throw new ConnectionError('INVITE_SELF');
+      const expectedHousehold = snapshot.householdId, context = capture();
+      busy = true;
+      try {
+        const latest = householdResult(await request('/api/household', { context }));
+        if (latest.id.toLowerCase() !== String(expectedHousehold).toLowerCase()) throw new ConnectionError('HOUSEHOLD_CHANGED');
+        if (!latest.youOwn) throw new ConnectionError('NOT_OWNER');
+        if (latest.members.length > 1) throw new ConnectionError('HOUSEHOLD_FULL');
+        if (latest.inviteCount) throw new ConnectionError('INVITE_PENDING');
+        let result;
+        try { result = await request('/api/household/invite', { method: 'POST', context, body: { email: to } }); }
+        catch (error) {
+          if (error.code === 'NETWORK' || error.code === 'INVALID_RESPONSE' || error.status >= 500) throw new ConnectionError('INVITE_UNCONFIRMED', error.status);
+          if (error.status === 402) throw new ConnectionError('INVITE_PLAN', 402);
+          if (error.status === 403) throw new ConnectionError('NOT_OWNER', 403);
+          if (error.status === 429) throw new ConnectionError('INVITE_LIMIT', 429);
+          if (error.status === 400) throw new ConnectionError('INVITE_EMAIL', 400);
+          // Someone else's change landed between the check and the invite.
+          if (error.status === 409 && error.code === 'REQUEST_FAILED') throw new ConnectionError('HOUSEHOLD_CHANGED', 409);
+          throw error;
+        }
+        return { email: to, link: inviteLink(result.invite_token), emailed: result.email_delivery === 'accepted' };
+      } finally { busy = false; }
+    },
+    // Moves this person out to a new household of their own. Confirms identity
+    // and rechecks first, like removeMember. If the reply is lost or an error,
+    // the household the server now reports says what really happened.
+    async leaveHousehold(password = '') {
+      if (busy) throw new ConnectionError('REQUEST_BUSY');
+      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      const expected = String(snapshot.householdId).toLowerCase();
+      busy = true;
+      try {
+        const context = await reauthenticate(password);
+        const read = async () => householdResult(await request('/api/household', { context, fresh: true }));
+        const latest = await read();
+        if (latest.id.toLowerCase() !== expected) throw new ConnectionError('HOUSEHOLD_CHANGED');
+        // Only a partner can leave: an owner hands over ownership first, and
+        // leaving a household of one would change nothing.
+        if (latest.youOwn || latest.members.length < 2) throw new ConnectionError('LEAVE_TRANSFER_FIRST');
+        try { await request('/api/household/leave', { method: 'POST', context, fresh: true }); }
+        catch (error) {
+          if (error.code === 'TRANSFER_OWNERSHIP_FIRST') throw new ConnectionError('LEAVE_TRANSFER_FIRST', error.status);
+          if (error.code !== 'NETWORK' && error.code !== 'INVALID_RESPONSE' && !(error.status >= 500)) throw error;
+          let after;
+          try { after = await read(); }
+          catch (failure) { if (failure.code === 'SESSION_CHANGED') throw failure; throw new ConnectionError('LEAVE_UNCONFIRMED'); }
+          if (after.id.toLowerCase() !== expected) return;
+          // Averlen's own error means it stopped; otherwise it may still finish.
+          throw error.fromAverlen ? error : new ConnectionError('LEAVE_UNCONFIRMED');
+        }
       } finally { busy = false; }
     },
     // Owner only: cancels an invite that hasn't been used yet.
