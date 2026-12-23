@@ -52,6 +52,18 @@ if (['?plans', '?reviews'].includes(location.search)) {
     return { accepted: edits.map(({ id, op, base_version }) => ({ id, op, version: base_version + 1 })), rejected: [] };
   };
 }
+// Banks: ?banks=mixed adds a partner's bank and one whose balances fail;
+// ?banks=fail makes disconnecting fail.
+const bankMode = new URLSearchParams(location.search).get('banks');
+if (bankMode) {
+  data.items.push({ item_id: 'item-2', institution_name: 'Partner <em>Credit</em> Union', can_manage: false }, { item_id: 'item-3', institution_name: 'Needs Sign-in Bank', can_manage: true });
+  data.balances['item-2'] = { accounts: [] };
+  if (bankMode === 'fail') data.balances['item-3'] = { accounts: [] };
+  data.disconnect = async () => {
+    await new Promise(resolve => setTimeout(resolve, 900));
+    return bankMode === 'fail' ? { status: 502, body: { error: 'Could not disconnect.' } } : { status: 200, body: { success: true } };
+  };
+}
 const auth = fakeAuth(), server = fakeServer(data);
 // Question bar stand-in: ?ask=cap, ?ask=off, ?ask=fail or ?ask=slow show those
 // states; ?ask=consent starts with AI questions not turned on yet;

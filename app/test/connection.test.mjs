@@ -429,6 +429,61 @@ test('a stale sign-in on remove keeps the server’s REAUTH_REQUIRED', async () 
   await assert.rejects(connection.removeMember(partner, 'sample-password'), { code: 'REAUTH_REQUIRED' });
   connection.dispose();
 });
+const paths = server => server.requests.map(row => row.path);
+test('disconnecting a bank sends only that bank, and only one this person connected', async () => {
+  const data = fixture();
+  data.items.push({ item_id: 'item-partner', institution_name: 'Partner Bank', can_manage: false });
+  data.balances['item-partner'] = { accounts: [] };
+  const { server, connection } = await setup(data);
+  assert.deepEqual(await connection.banks(), [{ id: 'item-1', name: 'Example Bank', canManage: true }, { id: 'item-partner', name: 'Partner Bank', canManage: false }]);
+  await assert.rejects(connection.disconnectBank('item-partner'), { code: 'BANK_NOT_YOURS' });
+  assert.ok(!paths(server).includes('/disconnect_account'));
+  await connection.disconnectBank('item-1');
+  assert.deepEqual(server.requests.filter(row => row.path === '/disconnect_account').map(row => row.body), [{ item_id: 'item-1' }]);
+  assert.deepEqual((await connection.banks()).map(bank => bank.id), ['item-partner']);
+  // Already gone, for example from the phone: nothing more to send.
+  await connection.disconnectBank('item-1');
+  assert.equal(paths(server).filter(path => path === '/disconnect_account').length, 1);
+  connection.dispose();
+});
+test('a failed, lost or unconfirmed disconnect says what really happened and is never sent twice', async () => {
+  const cases = [
+    [{ status: 502, body: { error: 'Could not disconnect from the bank provider.' } }, 'BANK_NOT_DISCONNECTED'],
+    [{ status: 200, body: {} }, 'BANK_UNCONFIRMED'],
+    [{ lost: true }, 'BANK_UNCONFIRMED'],
+    [{ lost: true, removed: true }, null],
+    [{ status: 404, body: { error: 'Item not found.' }, removed: true }, null],
+    [{ status: 429, body: { code: 'RATE_LIMITED', error: 'Too many requests.' } }, 'RATE_LIMITED'],
+  ];
+  for (const [reply, code] of cases) {
+    const data = fixture(); data.disconnect = async () => reply;
+    const { server, connection } = await setup(data);
+    if (code) await assert.rejects(connection.disconnectBank('item-1'), { code }); else await connection.disconnectBank('item-1');
+    assert.equal(paths(server).filter(path => path === '/disconnect_account').length, 1);
+    if (code) assert.notEqual(safeMessage({ code }), safeMessage({ code: 'SOMETHING_ELSE' }));
+    connection.dispose();
+  }
+});
+test('banks can be listed and disconnected without a plan, and when balances cannot be read', async () => {
+  const broken = fixture(); broken.balances = {};
+  for (const data of [fixture({ hasAccess: false }), broken]) {
+    const { connection } = await setup(data);
+    assert.equal((await connection.banks()).length, 1);
+    await connection.disconnectBank('item-1');
+    assert.deepEqual(await connection.banks(), []);
+    connection.dispose();
+  }
+});
+test('signing out while a bank is being disconnected never reports a result to the next account', async () => {
+  let release; const data = fixture();
+  data.disconnect = () => new Promise(resolve => { release = () => resolve({ status: 200, body: { success: true } }); });
+  const { connection } = await setup(data);
+  const pending = assert.rejects(connection.disconnectBank('item-1'), { code: 'SESSION_CHANGED' });
+  while (!release) await new Promise(resolve => setTimeout(resolve, 1));
+  await assert.rejects(connection.disconnectBank('item-1'), { code: 'REQUEST_BUSY' });
+  await connection.signOut(); release(); await pending;
+  connection.dispose();
+});
 test('cancelling an invite sends one DELETE for that invite', async () => {
   const { server, connection } = await setup();
   await connection.cancelInvite(invite);

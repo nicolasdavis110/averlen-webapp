@@ -32,6 +32,10 @@ an isolated checkout of that exact commit and contains no runtime secrets.
   categories, rules, expense preferences, Trends exclusions and Recently Deleted.
   Each financial save pulls records again without requesting bank balances.
   Rule and payment defaults affect new imports. Past transactions keep their categories.
+- Settings → Connected banks lists every bank from `/list_connected_accounts`
+  (with or without a plan) and lets the person who connected one disconnect it
+  through `/disconnect_account`. Saved transactions stay. Connecting a bank or
+  signing in to one again is still app-only. QA: `?banks=mixed|fail`.
 - The Ask Averlen dialog (toolbar on each signed-in page, `config.questionsEnabled`, off until the server's
   migration 042 and `AI_QUESTIONS_ENABLED` are live) posts one question at a
   time to `/api/ask` with the browser's time zone, up to four prior questions

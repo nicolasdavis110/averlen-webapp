@@ -836,6 +836,9 @@ dialog select, #delete-confirmation { width: 100%; }
 .button.small { padding: 6px 12px; font-size: 0.85rem; min-height: 0; }
 .household-member small, #dialog-body .definition small.subtle { display: block; margin-top: 2px; font-weight: 400; }
 #dialog-body .definition { align-items: center; gap: 12px; }
+.bank-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 18px; }
+.bank-heading .dialog-subhead { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.bank-heading .button { flex-shrink: 0; }
 
 .ask-history > summary, .ask-calculation > summary { cursor: pointer; font-size: 13px; color: var(--muted); padding-block: 8px; }
 .ask-history[open] { max-height: 35vh; overflow-y: auto; }

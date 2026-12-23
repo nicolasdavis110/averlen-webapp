@@ -57,6 +57,13 @@ export function fakeServer(data = fixture()) {
     else if (path === '/api/billing/status') body = data.billing;
     else if (path === '/api/sync/pull') body = data.payload;
     else if (path === '/list_connected_accounts' && options.method === 'POST') body = { items: data.items };
+    else if (path === '/disconnect_account' && options.method === 'POST') {
+      const id = JSON.parse(options.body).item_id;
+      const reply = data.disconnect ? await data.disconnect(id) : { status: 200, body: { success: true } };
+      if (reply.body?.success || reply.removed) data.items = data.items.filter(item => item.item_id !== id);
+      if (reply.lost) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify(reply.body), { status: reply.status });
+    }
     else if (path === '/get_balances' && options.method === 'POST') { body = data.balances[JSON.parse(options.body).item_id]; if (!body) return new Response('{}', { status: 500 }); }
     else if (path === '/api/sync/push' && data.settingsPush) body = await data.settingsPush(JSON.parse(options.body));
     else if (path === '/api/auth/export') body = { transactions: data.payload.changes.transactions };
