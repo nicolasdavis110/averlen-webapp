@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=d9c38db5a6';
-import { categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=d9c38db5a6';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=d9c38db5a6';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=d9c38db5a6';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=d9c38db5a6';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=d9c38db5a6';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=d9c38db5a6';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=5528b25a96';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=5528b25a96';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=5528b25a96';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=5528b25a96';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=5528b25a96';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=5528b25a96';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=5528b25a96';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=d9c38db5a6';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=5528b25a96';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -1170,18 +1170,18 @@ function wealthModel() {
   // Without fresh bank balances the per-account shares can't be applied.
   const mine = lens.active && current && state.lens === 'mine';
   const entries = [
-    ...banks.map(account => ({ id: account.id, name: nickname(account.id) || account.name, originalName: account.name, detail: `${account.institution}${account.mask ? ` · ••${account.mask}` : ''}`, group: bankGroup[account.type], asset: account.asset, cents: Math.round((account.asset ? account.balance : Math.abs(account.balance)) * 100), manual: false, subtype: account.subtype })),
+    ...banks.map(account => ({ id: account.id, name: nickname(account.id) || account.name, originalName: account.name, detail: `${account.institution}${account.mask ? ` · ••${account.mask}` : ''}`, group: bankGroup[account.type], asset: account.asset, cents: bankAccountCents(account), manual: false, subtype: account.subtype })),
     ...wealthAccounts.filter(account => account.manual).map(account => ({ id: account.id, name: nickname(account.id) || account.name, originalName: account.name, detail: 'Added manually', group: manualGroup(account), asset: account.asset, cents: account.cents, manual: true, updatedAt: account.updatedAt })),
   ].map(entry => { const percent = mine ? lens.percentFor(entry.id) : 100; return { ...entry, percent, shareCents: Math.round(entry.cents * percent / 100) }; });
   const sum = (list, key) => list.reduce((total, entry) => total + entry[key], 0);
   const assetEntries = entries.filter(entry => entry.asset), liabilityEntries = entries.filter(entry => !entry.asset);
-  const household = { assets: sum(assetEntries, 'cents'), liabilities: sum(liabilityEntries, 'cents') };
+  const household = { assets: sum(assetEntries, 'cents') };
   const shown = { assets: sum(assetEntries, 'shareCents'), liabilities: sum(liabilityEntries, 'shareCents') };
   // Snapshots store household totals only, so history uses today's blended
   // asset and liability shares (the app's approximation; today is exact).
   const fallback = lens.defaultPercent / 100;
   const assetRatio = !mine ? 1 : Math.abs(household.assets) > 1 ? shown.assets / household.assets : fallback;
-  const liabilityRatio = !mine ? 1 : Math.abs(household.liabilities) > 1 ? shown.liabilities / household.liabilities : fallback;
+  const liabilityRatio = !mine ? 1 : debtShareRatio(liabilityEntries, fallback);
   const byDate = new Map(wealthHistory.map(point => {
     if (point.assets == null || point.liabilities == null) return [point.date, { date: point.date, cents: Math.round(point.cents * assetRatio) }];
     const assets = Math.round(point.assets * assetRatio), liabilities = Math.round(point.liabilities * liabilityRatio);

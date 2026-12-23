@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { totals, forMonth, categoryTotals, makeDemo, wealthTotals, categoryChanges, previousMonth, makeWealthHistory, applyOwnership, amortize, retirementEstimate, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, trendLinePoints, spendingTrendLine } from './model.js';
+import { bankAccountCents, debtShareRatio, totals, forMonth, categoryTotals, makeDemo, wealthTotals, categoryChanges, previousMonth, makeWealthHistory, applyOwnership, amortize, retirementEstimate, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, trendLinePoints, spendingTrendLine } from './model.js';
 
 test('cash flow excludes transfers, deleted rows and excluded categories without losing cents', () => {
   const rows = [
@@ -10,6 +10,20 @@ test('cash flow excludes transfers, deleted rows and excluded categories without
   ];
   assert.deepEqual(totals(rows), { income: 100001, spending: 2001, net: 98000 });
   assert.equal(categoryTotals(rows).reduce((sum, cat) => sum + cat.cents, 0), 2001);
+});
+test('an overpaid card lowers debt while loans always count as money owed', () => {
+  const card = balance => bankAccountCents({ asset: false, type: 'credit', balance });
+  assert.equal(card(-50), -5000);
+  assert.equal(card(300.25), 30025);
+  assert.equal(bankAccountCents({ asset: false, type: 'loan', balance: -500 }), 50000);
+  assert.equal(bankAccountCents({ asset: true, type: 'depository', balance: -20 }), -2000);
+  assert.deepEqual(wealthTotals([{ asset: true, cents: 100000 }, { asset: false, cents: card(-50) }]), { assets: 100000, liabilities: -5000, net: 105000 });
+});
+test('an overpaid card keeps the share of past debt between none and all', () => {
+  assert.equal(debtShareRatio([{ cents: -5000, shareCents: -2500 }], 1), 0.5);
+  const mixed = debtShareRatio([{ cents: -5000, shareCents: -5000 }, { cents: 6000, shareCents: 0 }], 0.5);
+  assert.ok(mixed > 0 && mixed < 1);
+  assert.equal(debtShareRatio([], 0.4), 0.4);
 });
 test('Trends compares the same days and refuses an incomplete previous month', () => {
   const rows = [
@@ -128,6 +142,13 @@ test('pace lines up month ends across 28-31 day months and never dips below zero
   const e = pace([day('2026-12-31', 90000), day('2027-01-31', 90000), day('2027-02-10', 5000)], '2027-02', at(2027, 2, 10));
   ends(e, 90000, '31-day months into February');
   assert.equal(e.typical[26], 0, 'Feb 27 is before the month-end bill');
+});
+test('pace forecasts the typical month, never $0, when nothing has posted', () => {
+  const history = [day('2026-10-01', 100000), day('2026-10-20', 200000)], at = d => new Date(2026, 10, d, 12);
+  assert.equal(pace(history, '2026-11', at(7)).projected, 300000);
+  assert.equal(pace([...history, day('2026-11-01', 8000), { ...day('2026-11-03', 8000), income: true }], '2026-11', at(7)).projected, 300000, 'everything refunded');
+  assert.equal(pace([...history, day('2026-11-01', 50000)], '2026-11', at(7)).projected, 150000, 'half the usual pace');
+  assert.equal(pace(history, '2026-11', at(4)).projected, null, 'no forecast before day 5');
 });
 test('trends compares with the typical month to date and labels the baseline', () => {
   const rows = [day('2026-08-01', 4000), day('2026-08-05', 8000, 'shopping'), day('2026-09-01', 6000), day('2026-09-05', 2000, 'shopping'), day('2026-09-20', 99999, 'shopping'), day('2026-10-01', 9000), day('2026-10-02', 1000, 'shopping')];
