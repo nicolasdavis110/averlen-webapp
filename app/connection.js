@@ -1,7 +1,7 @@
-import { mergeLoanEdits } from '../preview/planning.js?v=89ee41e8a0';
-import { MAX_HISTORY } from '../preview/conversation.js?v=89ee41e8a0';
-import { createIdleGuard } from './idle.js?v=89ee41e8a0';
-import { normalizeSnapshot, normalizeBankAccounts, applyConfirmedChanges } from './data.js?v=89ee41e8a0';
+import { mergeLoanEdits } from '../preview/planning.js?v=d456dd6dd1';
+import { MAX_HISTORY } from '../preview/conversation.js?v=d456dd6dd1';
+import { createIdleGuard } from './idle.js?v=d456dd6dd1';
+import { normalizeSnapshot, normalizeBankAccounts, applyConfirmedChanges } from './data.js?v=d456dd6dd1';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -291,6 +291,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
           // Wait for all of them, so every bank that needs signing in to again
           // is known, not just the first to fail.
           const listedItems = listed.items.slice(0, 10);
+          normalized.bankNames = bankList({ items: listedItems }).map(bank => bank.name);
           const reads = await Promise.allSettled(listedItems.map(async item => ({ item, response: await request('/get_balances', { method: 'POST', context, body: { item_id: item.item_id } }) })));
           normalized.banksToSignIn = bankList({ items: listedItems.filter((_, i) => reads[i].reason?.code === 'ITEM_LOGIN_REQUIRED') });
           const failure = reads.find(read => read.status === 'rejected');

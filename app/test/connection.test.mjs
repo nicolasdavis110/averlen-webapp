@@ -491,6 +491,15 @@ const signInData = () => {
   data.balances['item-1'] = data.balances['item-partner'] = { code: 'ITEM_LOGIN_REQUIRED', error: 'Failed to get balances' };
   return data;
 };
+test('every connected bank is counted, even one with no accounts to show', async () => {
+  const data = fixture();
+  data.items.push({ item_id: 'item-empty', institution_name: 'Empty Bank', can_manage: true });
+  data.balances['item-empty'] = { accounts: [] };
+  const { connection, events } = await setup(data);
+  assert.deepEqual(events.at(-1).data.bankNames, ['Example Bank', 'Empty Bank']);
+  assert.equal(new Set(events.at(-1).data.bankAccounts.map(account => account.itemId)).size, 1);
+  connection.dispose();
+});
 test('every bank that needs signing in to again is named, and other failures are not', async () => {
   const { connection, events } = await setup(signInData());
   const ready = () => events.at(-1).data;
