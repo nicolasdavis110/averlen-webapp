@@ -1,4 +1,4 @@
-import { transactions as specs } from './demo.js?v=d9c38db5a6';
+import { transactions as specs } from './demo.js?v=80f764988c';
 
 // This preview is intentionally isolated from authentication, storage, and APIs.
 export const categories = [
@@ -92,6 +92,18 @@ export function categoryTotals(rows) {
   return categories.filter(cat => cat.id !== 'income' && cat.income !== true).map(cat => ({
     ...cat, cents: byCategory.get(cat.id) || 0,
   })).filter(cat => cat.cents > 0).sort((a, b) => b.cents - a.cents);
+}
+// A bank reports an overpaid credit card as a negative balance: money owed to
+// the user, so it lowers debt. Loans always count as debt, as on iOS.
+export function bankAccountCents({ asset, type, balance }) {
+  return Math.round((asset || type === 'credit' ? balance : Math.abs(balance)) * 100);
+}
+// The user's blended share of household debt, used to scale saved history.
+// Weighs accounts by size, ignoring sign: an overpaid card could otherwise
+// bring the household total near zero and distort every past point.
+export function debtShareRatio(entries, fallback) {
+  const size = key => entries.reduce((sum, entry) => sum + Math.abs(entry[key]), 0);
+  return size('cents') > 1 ? size('shareCents') / size('cents') : fallback;
 }
 export function wealthTotals(rows = accounts) {
   const assets = rows.filter(a => a.asset).reduce((sum, a) => sum + a.cents, 0);
@@ -204,7 +216,9 @@ export function pace(rows, month, today = new Date()) {
   result.typicalToday = result.typical[day - 1];
   const typicalMonth = trimmedMean(totalsList);
   if (day >= 5 && typicalMonth != null) {
-    const ratio = result.typicalToday > 0 ? Math.min(running / result.typicalToday, 1.5) : 1;
+    // Nothing spent yet says nothing about pace (charges may not have
+    // posted), so that also uses the typical month, as on iOS.
+    const ratio = result.typicalToday > 0 && running > 0 ? Math.min(running / result.typicalToday, 1.5) : 1;
     result.projected = Math.round(Math.max(running, typicalMonth * ratio));
   }
   return result;
@@ -325,8 +339,32 @@ export function deletionPolicy({ owner = false, memberCount = 1, freshIdentity =
 
 
 // One comparison window follows a category all the way into Activity.
+// Short amounts such as "$12.5K". The unit is chosen after rounding, so
+// $999,960 reads "$1M" and not "$1000K".
+export function shortDollars(value) {
+  if (!Number.isFinite(value)) return '—';
+  const abs = Math.abs(Math.round(value * 100) / 100);
+  // Half-even, like the app's other whole-dollar amounts.
+  const whole = abs % 1 === .5 ? 2 * Math.round(abs / 2) : Math.round(abs), sign = value < 0 && whole ? '−' : '';
+  if (whole < 1000) return `${sign}$${whole}`;
+  const thousands = Math.round(abs / 100) / 10;
+  return thousands < 1000 ? `${sign}$${thousands}K` : `${sign}$${(Math.round(abs / 1e5) / 10).toLocaleString('en-US')}M`;
+}
+// An instant as the viewer's own calendar date. Date-only text stays as written.
+export function localDay(stamp) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(stamp)) return stamp;
+  const date = new Date(stamp);
+  return Number.isNaN(date.getTime()) ? null : localDateKey(date);
+}
 export function activityMatches(rows, { month, category, type, query, visit, allDates }) {
   const needle = query.toLowerCase().trim();
+  // "$45" and "1,234.56" should find the amount as well as "45" does.
+  const typed = needle.replace(/[$,\s]/g, ''), typedAmount = /^(?:\d+\.?\d*|\.\d+)$/.test(typed) ? typed : '';
+  const found = tx => {
+    const amount = (tx.cents / 100).toFixed(2);
+    return `${tx.merchant} ${categories.find(c => c.id === tx.category)?.name || 'Uncategorized'} ${tx.note || ''} ${amount}`.toLowerCase().includes(needle) ||
+      Boolean(typedAmount && amount.includes(typedAmount));
+  };
   const chosen = visit?.month || month, cutoff = visit?.cutoff ?? 31;
   const transfer = type === 'transfers' || categories.find(c => c.id === category)?.transfer === true;
   let hidden = 0, transfers = 0;
@@ -334,12 +372,12 @@ export function activityMatches(rows, { month, category, type, query, visit, all
     if (visit?.planIDs && !visit.planIDs.has(tx.id)) return false;
     if (tx.deleted || (!allDates && (tx.date.slice(0, 7) !== chosen || Number(tx.date.slice(8)) > cutoff))) return false;
     if (category && tx.category !== category) return false;
+    if (needle && !found(tx)) return false;
     if (!transfer && tx.transfer) { transfers++; return false; }
     const flow = flowOf(tx);
     if (type === 'transfers' && !tx.transfer) return false;
     if (type === 'income' && flow !== 'income') return false;
     if (type === 'spending' && !['spending','refund'].includes(flow)) return false;
-    if (needle && !`${tx.merchant} ${categories.find(c => c.id === tx.category)?.name || 'Uncategorized'} ${tx.note || ''} ${(tx.cents / 100).toFixed(2)}`.toLowerCase().includes(needle)) return false;
     if (visit?.source === 'trends' && tx.trendExcluded) {
       hidden++;
       if (!visit.includeHidden) return false;

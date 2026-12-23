@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activityMatches, chargeSummary, trendsComparison, monthChange, attentionStory, totals, wealthWindow, defaultWealthRange, monthlySeries } from './model.js';
+import { activityMatches, shortDollars, localDay, chargeSummary, trendsComparison, monthChange, attentionStory, totals, wealthWindow, defaultWealthRange, monthlySeries } from './model.js';
 
 const day = (date, cents, extra = {}) => ({date, cents, category:'groceries', merchant:'Market', ...extra});
 const today = new Date(2026,11,22,12);
@@ -69,4 +69,26 @@ test('pace floors each category daily, including history, and reconciles refunds
   for (const m of ['11','12']) rows.push({date:'2026-'+m+'-02',income:true,category:'flight',cents:42000});
   const p=spendingPace(rows.reverse(),'2026-12',new Date(2026,11,22));
   assert.deepEqual([p.spent,p.typicalToday,p.projected],[100000,100000,100000]);
+});
+
+test('Activity finds amounts typed with a dollar sign or commas', () => {
+  const data = [day('2026-12-01',4500),day('2026-12-02',123456),day('2026-12-03',900,{merchant:'Cafe 1,234'}),day('2026-12-04',4500,{transfer:true,merchant:'Card payment'})];
+  const find = query => activityMatches(data,{month:'2026-12',query});
+  for (const query of ['45.00','$45.00',' $ 45.00 ']) assert.deepEqual(find(query).matches.map(tx=>tx.cents),[4500],query);
+  assert.deepEqual(find('$1,234.56').matches.map(tx=>tx.cents),[123456]);
+  assert.deepEqual(find('1,234').matches.map(tx=>tx.cents),[900,123456]);
+  assert.equal(find('$').matches.length,0);
+  // Only transfers that fit the search count as hidden.
+  assert.equal(find('cafe').transfers,0);
+  assert.equal(find('card').transfers,1);
+});
+test('Short amounts pick their unit after rounding', () => {
+  const cases = [[0,'$0'],[45.4,'$45'],[44.5,'$44'],[45.5,'$46'],[999.5,'$1K'],[999.4,'$999'],[999.6,'$1K'],[1000,'$1K'],[9999,'$10K'],[12500,'$12.5K'],[999940,'$999.9K'],[999960,'$1M'],[1100000,'$1.1M'],[-1500,'−$1.5K'],[-0.2,'$0'],[NaN,'—']];
+  for (const [value,label] of cases) assert.equal(shortDollars(value),label);
+});
+test('An evening edit keeps its own local date', () => {
+  const evening = new Date(2026,11,21,22,30);
+  assert.equal(localDay(evening.toISOString()),'2026-12-21');
+  assert.equal(localDay('2026-12-21'),'2026-12-21');
+  assert.equal(localDay('unknown'),null);
 });
