@@ -82,6 +82,12 @@ an isolated checkout of that exact commit and contains no runtime secrets.
    Services ID was empty when inspected October 25. Configure a correctly grouped
    Apple web Services ID and callback before setting appleEnabled. Never reuse
    a StoreKit signing key or change account ownership to make sign-in work.
+   Apple sign-in now uses Apple's own web script (`apple.js`) and passes the
+   identity token to Firebase. Before publishing it, the Services ID
+   `com.candor.app.signin` must also list the domain `app.averlen.app` and the
+   return URL `https://app.averlen.app/`; keep the existing
+   `auth.averlen.app/__/auth/handler` entry. To go back to Firebase's helper
+   window, set `apple: null` in `config.js` and re-stamp.
 4. Enable the client only at its explicit HTTPS origins after public API
    preflight verification and source review. Bootstrapping is blocked in frames,
    file URLs, and unapproved origins. Keep sample mode fully separate.

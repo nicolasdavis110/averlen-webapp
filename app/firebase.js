@@ -1,22 +1,31 @@
+import { createAppleSignIn } from './apple.js?v=bd90e82868';
+
 // Pinned to the version already used by Averlen's account-action website.
-export async function createFirebaseAdapter(config) {
+export async function createFirebaseAdapter(config, appleConfig = null) {
   const [{ initializeApp }, sdk] = await Promise.all([
     import('https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js'),
     import('https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js'),
   ]);
-  const auth = sdk.getAuth(initializeApp(config));
+  return adaptFirebase(sdk, sdk.getAuth(initializeApp(config)), appleConfig && createAppleSignIn(appleConfig));
+}
+// direct is Apple's own sign-in; without it, Firebase's helper window is used.
+export async function adaptFirebase(sdk, auth, direct = null) {
   await sdk.setPersistence(auth, sdk.browserLocalPersistence);
   const apple = () => { const provider = new sdk.OAuthProvider('apple.com'); provider.addScope('email'); provider.addScope('name'); return provider; };
+  const appleCredential = async () => new sdk.OAuthProvider('apple.com').credential(await direct.signIn());
+  const isPassword = user => Boolean(user?.providerData.some(provider => provider.providerId === 'password'));
   return {
     currentUser: () => auth.currentUser,
-    subscribe: callback => sdk.onAuthStateChanged(auth, callback),
+    subscribe: callback => sdk.onAuthStateChanged(auth, user => { if (!user) direct?.prepare(); callback(user); }),
     token: (user, fresh) => sdk.getIdToken(user, fresh),
     signIn: (email, password) => sdk.signInWithEmailAndPassword(auth, email, password),
-    signInApple: () => sdk.signInWithPopup(auth, apple()),
+    signInApple: async () => direct ? sdk.signInWithCredential(auth, await appleCredential()) : sdk.signInWithPopup(auth, apple()),
     signOut: () => sdk.signOut(auth),
-    provider: user => user?.providerData.some(provider => provider.providerId === 'password') ? 'password' : 'apple.com',
-    reauthenticate: (user, password) => user.providerData.some(provider => provider.providerId === 'password')
+    // Asked when a confirm-it's-you dialog opens, so get Apple ready for its button.
+    provider: user => { if (isPassword(user)) return 'password'; if (user) direct?.prepare(); return 'apple.com'; },
+    reauthenticate: async (user, password) => isPassword(user)
       ? sdk.reauthenticateWithCredential(user, sdk.EmailAuthProvider.credential(user.email, password))
+      : direct ? sdk.reauthenticateWithCredential(user, await appleCredential())
       : sdk.reauthenticateWithPopup(user, apple()),
   };
 }

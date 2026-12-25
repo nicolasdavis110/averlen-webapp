@@ -1,7 +1,7 @@
-import { mergeLoanEdits } from '../preview/planning.js?v=5408d93bb4';
-import { MAX_HISTORY } from '../preview/conversation.js?v=5408d93bb4';
-import { createIdleGuard } from './idle.js?v=5408d93bb4';
-import { normalizeSnapshot, normalizeBankAccounts, applyConfirmedChanges } from './data.js?v=5408d93bb4';
+import { mergeLoanEdits } from '../preview/planning.js?v=bd90e82868';
+import { MAX_HISTORY } from '../preview/conversation.js?v=bd90e82868';
+import { createIdleGuard } from './idle.js?v=bd90e82868';
+import { normalizeSnapshot, normalizeBankAccounts, applyConfirmedChanges } from './data.js?v=bd90e82868';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -58,6 +58,8 @@ export function safeMessage(error) {
     'auth/network-request-failed': 'Could not reach sign-in. Check your connection and try again.',
     'auth/popup-closed-by-user': 'Sign-in was closed. You can try again.',
     'auth/popup-blocked': 'Allow the sign-in window and try again.',
+    'auth/apple-sign-in-failed': 'Apple sign-in did not finish. Please try again.',
+    'auth/user-mismatch': 'That is a different Apple Account. Use the one you signed in with.',
     'auth/unauthorized-domain': 'Web sign-in is still being configured for this address.',
     'auth/operation-not-allowed': 'This sign-in method is not ready on the website yet.',
     'auth/account-exists-with-different-credential': 'Use the sign-in method originally used for your Averlen account.',
