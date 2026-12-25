@@ -10,6 +10,10 @@ export const configuration = {
   // AI_QUESTIONS_HOUSEHOLDS pilot list); households it isn't offered to see no
   // card. Set false to hide it here (a saved yes can still be turned off).
   questionsEnabled: true,
+  // Apple's own web sign-in. Before this is published, app.averlen.app and this
+  // return URL must be on the Services ID in Apple's developer site, or Apple
+  // sign-in fails. Set to null to go back to Firebase's helper window.
+  apple: { clientId: 'com.candor.app.signin', redirectURI: 'https://app.averlen.app/' },
   firebase: {
     apiKey: 'AIzaSyB3Y7v3VJ0IjQPKzhMItKb7dQ2SGyYJcuI',
     projectId: 'candor-85672',

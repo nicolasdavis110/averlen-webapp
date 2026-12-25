@@ -1,9 +1,9 @@
-import { configuration } from './config.js?v=5408d93bb4';
-import { createFirebaseAdapter } from './firebase.js?v=5408d93bb4';
-import { createConnection, safeMessage } from './connection.js?v=5408d93bb4';
-import { attachLiveConnection } from '../preview/app.js?v=5408d93bb4';
-import { openBankWindow } from './plaid.js?v=5408d93bb4';
-import { ACTIVITY_KEY } from './idle.js?v=5408d93bb4';
+import { configuration } from './config.js?v=bd90e82868';
+import { createFirebaseAdapter } from './firebase.js?v=bd90e82868';
+import { createConnection, safeMessage } from './connection.js?v=bd90e82868';
+import { attachLiveConnection } from '../preview/app.js?v=bd90e82868';
+import { openBankWindow } from './plaid.js?v=bd90e82868';
+import { ACTIVITY_KEY } from './idle.js?v=bd90e82868';
 
 async function deviceId(uid) {
   const key = `averlen.web.device.${uid}`;
@@ -19,7 +19,7 @@ if (!configuration.enabled || window.top !== window.self || !configuration.allow
   attachLiveConnection({ ...configuration, enabled: false }, null, safeMessage);
 } else {
   try {
-    const auth = await createFirebaseAdapter(configuration.firebase);
+    const auth = await createFirebaseAdapter(configuration.firebase, configuration.apple);
     let storage = null; try { storage = localStorage; } catch { /* blocked */ }
     let connection;
     attachLiveConnection(configuration, onState => {
