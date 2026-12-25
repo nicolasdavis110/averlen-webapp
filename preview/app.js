@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=949c7e7837';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=949c7e7837';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=949c7e7837';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=949c7e7837';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=949c7e7837';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=949c7e7837';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=949c7e7837';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=5408d93bb4';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=5408d93bb4';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=5408d93bb4';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=5408d93bb4';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=5408d93bb4';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=5408d93bb4';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=5408d93bb4';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=949c7e7837';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=5408d93bb4';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -57,6 +57,7 @@ const paths = {
   music: '<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
   cup: '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5ZM17 11h1.5a2.5 2.5 0 0 1 0 5H17M3 22h16M8 2v4M12 2v4"/>',
   tag: '<path d="M3 12V3h9l9 9-9 9Z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   question: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.5v.1"/>',
 };
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || paths.bank}</svg>`;
@@ -1432,29 +1433,48 @@ function retirementSwitch(planning) {
   return `<div class="retirement-choice"><div role="group" aria-label="Retirement stage" class="retirement-tabs">
     <button aria-pressed="${!living}" data-action="planning-stage">Planning for retirement</button>
     <button aria-pressed="${living}" data-action="living-stage">Living in retirement</button></div>
-    ${living ? `<button class="plan-card income-card" data-action="retirement">${incomeSummary(incomeSnapshot())}${chevron}</button>` : planning}</div>`;
+    ${living ? incomeCard(incomeSnapshot()) : planning}</div>`;
 }
 function setStage(living) {
   state.livingMode = living;
   wealth();
   document.querySelector(living ? '[data-action="living-stage"]' : '[data-action="planning-stage"]')?.focus({preventScroll:true});
 }
-function incomeSummary({p,report,issue,partial}) {
-  if (!report) return `<span><strong>${issue ? 'Review retirement income' : 'How long could your savings last?'}</strong>
-    <small>${esc(issue || 'Estimate monthly withdrawals, explore spending and test difficult markets.')}</small></span>`;
-  const y = report.current, coverage = y.spending ? Math.min(100,Math.round(y.income/y.spending*100)) : 100;
-  const diff = report.limit == null ? null : report.limit-y.spending;
+// The Wealth card matches Retirement and Debt payoff: icon, one headline, one
+// line. The amounts behind it are in the dialog.
+function incomeCard({p,report,issue,partial}) {
+  const card = (glyph,copy,extra='') => `<button class="plan-card income-card" data-action="retirement">${glyph}<span>${copy}</span>${chevron}${extra}</button>`;
+  if (!report) return card(`<span class="plan-icon${issue ? ' status-needsAttention' : ''}">${icon(issue ? 'alert' : 'calendar')}</span>`,
+    `<strong>${issue ? 'Review retirement income' : 'How long could your savings last?'}</strong><small>${esc(issue || 'Estimate monthly withdrawals and test difficult markets.')}</small>`);
+  return card(`<span class="plan-icon">${icon('calendar')}</span>`,
+    `<small class="plan-kicker">Retirement income · Base estimate</small><strong>${incomeLabel(report.baseline,p.horizon)}</strong><small>${incomeSpace(report)}</small>`,
+    `<span class="income-cover">${incomeCoverage(report.current)}${report.limit!=null && report.limit<p.essential ? `<small>Essentials exceed the limit by ${planMoney(p.essential-report.limit)}/mo</small>` : ''}${partial ? '<small>Bank updates incomplete</small>' : ''}</span>`);
+}
+function incomeCoverage(y) {
+  const coverage = y.spending ? Math.min(100,Math.round(y.income/y.spending*100)) : 100;
+  return `<progress max="100" value="${coverage}" aria-label="Monthly spending covered by income"></progress>
+    <small>${coverage}% of monthly spending covered by income</small>`;
+}
+function incomeSpace(report) {
+  if (report.limit == null) return 'One-time costs or legacy goal exceed projected resources.';
+  const diff = report.limit-report.current.spending;
+  return planMoney(Math.abs(diff))+'/mo '+(diff >= 0 ? 'of estimated flexibility' : 'above the modeled limit');
+}
+function incomeDuration(months) {
+  const years = Math.floor(months/12), rest = months%12;
+  return !years ? rest+' mo' : rest ? `${years} yr ${rest} mo` : years+' yr';
+}
+function incomeSummary({p,report,partial}) {
+  const y = report.current;
   return `<span class="income-copy"><small class="plan-kicker">Retirement income · Base estimate</small>
     <strong>${incomeLabel(report.baseline,p.horizon)}</strong>
-    <small>${Math.floor(report.baseline.monthsCovered/12)} yr ${report.baseline.monthsCovered%12} mo from now · ${incomeMonth(planMonth(today)+report.baseline.monthsCovered)}${partial ? ' · Bank updates incomplete' : ''}</small>
-    <progress max="100" value="${coverage}" aria-label="Monthly spending covered by income"></progress>
-    <small>${coverage}% of monthly spending covered by income</small>
+    <small>${incomeDuration(report.baseline.monthsCovered)} from now · ${incomeMonth(planMonth(today)+report.baseline.monthsCovered)}${partial ? ' · Bank updates incomplete' : ''}</small>
+    ${incomeCoverage(y)}
     <span class="income-figures"><span>Spending <b>${planMoney(y.spending)}</b></span><span>Income <b>${planMoney(y.income)}</b></span>
     <span>Gross withdrawal <b>${planMoney(Math.max(0,y.spending-y.income)/(1-p.tax/100))}</b></span></span>
     ${p.legacy ? '<small>Legacy goal '+(report.baseline.gapAge==null && report.baseline.ending+1e-6>=p.legacy?'met in base case':'not funded')+'</small>':''}
     ${report.limit!=null && report.limit<p.essential?'<small>Essentials exceed the limit by '+planMoney(p.essential-(report.limit??0))+'/mo</small>':''}
-    <small class="income-space">${diff == null ? 'One-time costs or legacy goal exceed projected resources.' :
-      planMoney(Math.abs(diff))+'/mo '+(diff >= 0 ? 'of estimated flexibility' : 'above the modeled limit')}</small></span>`;
+    <small class="income-space${report.limit != null && report.limit >= y.spending ? ' positive' : ''}">${incomeSpace(report)}</small></span>`;
 }
 const incomeRow = (name,value) => `<div class="income-row"><span>${esc(name)}</span><b>${planMoney(value)}</b></div>`;
 function incomeTimeline(p, report) {
@@ -1580,8 +1600,8 @@ function editIncome() {
       ${review?`<label class="ri-toggle"><input type="checkbox" id="ri-confirm" ${confirmed?'checked':''} required> I checked current balances, other savings and reserve</label>`:''}
       <p>The reserve stays outside your projection.</p>`;
     case 2: return `<p>Enter take-home amounts excluding withdrawals. Income keeps pace with inflation except a fixed pension. Enter a fixed pension at its nominal amount. Check imported annual estimates divided by 12 for tax and other deductions. Enter other benefit types under other income.</p>
-      <div class="form-grid">${money('benefit','Social Security')}${money('start','Retirement claim age',62,70,1)}${ageAt(p,now)>=62?'<button type="button" id="ri-now" class="text-button">Receiving now</button>':''}
-      ${p.partner?money('partnerBenefit','Partner Social Security')+money('partnerStart','Partner claim age',62,70,1)+(p.partnerAge+Math.floor((now-p.month)/12)>=62?'<button type="button" id="ri-pnow" class="text-button">Partner receiving now</button>':''):''}
+      <div class="form-grid">${money('benefit','Social Security')}${money('start','Retirement claim age',62,70,1)}${ageAt(p,now)>=62?'<button type="button" id="ri-now" class="text-button ri-claim">Receiving now</button>':''}
+      ${p.partner?money('partnerBenefit','Partner Social Security')+money('partnerStart','Partner claim age',62,70,1)+(p.partnerAge+Math.floor((now-p.month)/12)>=62?'<button type="button" id="ri-pnow" class="text-button ri-claim">Partner receiving now</button>':''):''}
       ${imported?`<label class="ri-toggle"><input type="checkbox" id="ri-net" ${netConfirmed?'checked':''} required> I checked the imported benefits after deductions</label>`:''}
       ${money('pension','Household pension')}${age('pensionStart','Pension starts at age')}</div>${check('indexed','Pension keeps up with inflation')}
       <div class="form-grid">${money('rent','Net rental income')}${money('other','Other ongoing income')}${money('work','Work income')}${age('workEnd','Work ends at age')}</div>`;
@@ -1596,7 +1616,7 @@ function editIncome() {
         <select aria-label="Purpose" data-event="${i}" data-key="kind">${kinds.map(k=>`<option ${e.kind===k?'selected':''}>${k}</option>`).join('')}</select>
         <div class="form-grid"><label class="form-field">Age<input type="number" data-event="${i}" data-key="age" min="${p.age}" max="${p.horizon-1}" value="${e.age}" required></label>
         <label class="form-field">Amount<input type="number" data-event="${i}" data-key="cost" min=".01" max="1000000000" step="any" value="${e.cost}" required></label></div>
-        <label>Due month<select data-event="${i}" data-key="monthOffset">${Array.from({length:12},(_,j)=>`<option value="${j}" ${(e.monthOffset??0)===j?'selected':''}>${incomeMonth(p.month+(e.age-p.age)*12+j)}</option>`).join('')}</select></label>
+        <label class="form-field">Due month<select data-event="${i}" data-key="monthOffset">${Array.from({length:12},(_,j)=>`<option value="${j}" ${(e.monthOffset??0)===j?'selected':''}>${incomeMonth(p.month+(e.age-p.age)*12+j)}</option>`).join('')}</select></label>
         <label class="ri-toggle"><input type="checkbox" data-event="${i}" data-key="paid" ${e.paid?'checked':''}> Already paid</label>
         <button class="text-button" type="button" data-remove-event="${i}">Remove cost</button></fieldset>`).join('')}
       ${p.events.length<20?'<button class="text-button" type="button" id="ri-add">Add a one-time cost</button>':''}
