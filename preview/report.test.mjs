@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { monthReport, reportMonth, reportCardMonth, LIMITS } from './report.js';
 import { trendsComparison, addMonths } from './model.js';
+import { readFileSync } from 'node:fs';
 
 const today = new Date(2026, 11, 26, 12), month = '2026-11';
 let next = 0;
@@ -159,4 +160,20 @@ test('reports cover finished months, and Home offers one from the 4th to the 14t
   assert.equal(reportCardMonth(new Date(2027, 0, 4)), '2026-12');
   assert.equal(reportCardMonth(new Date(2027, 0, 14)), '2026-12');
   assert.equal(reportCardMonth(new Date(2027, 0, 15)), null);
+});
+test('a bill price change needs four steady charges before it', async () => {
+  // The versioned module report.js itself loads, so its category can be marked as bills.
+  const [url] = readFileSync(new URL('./report.js', import.meta.url), 'utf8').match(/\.\/model\.js\?v=\w+/);
+  const { categories } = await import(url);
+  const slug = categories.find(cat => cat.id === 'utilities'), old = slug.slug;
+  slug.slug = 'bills_utilities';
+  try {
+    const bill = prices => prices.map((cents, i) => tx(`${addMonths(month, i - prices.length + 1)}-20`, 'Google Fiber', cents, 'utilities'));
+    const prices = list => only(run([...steady(), ...bill(list)]), 'price').map(item => [item.before, item.cents]);
+    assert.deepEqual(prices([7000, 7000, 7000, 7000, 8000]), [[7000, 8000]]);
+    assert.deepEqual(prices([7000, 7000, 7000, 8000]), [], 'only three before');
+    assert.deepEqual(prices([10900, 9700, 10400, 10410, 9900]), [], 'a bill that varies');
+    const other = Array.from({ length: 8 }, (_, i) => tx(`${addMonths(month, -i)}-04`, 'Google One', 299, 'utilities'));
+    assert.deepEqual(only(run([...steady(), ...other, ...bill([7000, 7000, 7000, 7000, 8000])]), 'price').map(item => item.cents), [8000], 'another service from the company');
+  } finally { slug.slug = old; }
 });

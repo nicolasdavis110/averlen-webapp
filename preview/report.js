@@ -1,9 +1,9 @@
 // Monthly report: what stood out in one finished month. Fixed rules only; it
 // says what Trends and Home don't, and says so plainly when nothing did.
 // Money is in cents. Every threshold lives in LIMITS so it can be tuned.
-import { categories, addMonths, forMonth, totals, categoryTotals, flowOf, trendsComparison, localDateKey } from './model.js?v=591e4714a9';
-import { generate as moneyAhead, moneyAheadInputs, webTransactions, dayNumber, normalizeMerchant, brandKey } from './money-ahead.js?v=591e4714a9';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=591e4714a9';
+import { categories, addMonths, forMonth, totals, categoryTotals, flowOf, trendsComparison, localDateKey } from './model.js?v=fd0c21d8ad';
+import { generate as moneyAhead, moneyAheadInputs, webTransactions, dayNumber, normalizeMerchant, brandKey } from './money-ahead.js?v=fd0c21d8ad';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=fd0c21d8ad';
 
 export const LIMITS = {
   findings: 4, perKind: 2,
@@ -15,6 +15,7 @@ export const LIMITS = {
   duplicateCents: 2000, duplicateDays: 1,
   firstTimeCents: 10000, firstTimeMonths: 6,
   priceShare: .02, priceCents: 50,
+  steadyCharges: 4, steadyShare: .01, similarShare: .3, // a bill's price must have held this long to have changed
 };
 // Home offers last month's report once most late charges have posted.
 export const reportCardMonth = today => today.getDate() >= 4 && today.getDate() <= 14 ? addMonths(localDateKey(today).slice(0, 7), -1) : null;
@@ -155,6 +156,14 @@ export function monthReport(allRows, month, today = new Date(), { plans = {}, in
   // Coming up's steady-bill price changes and repeated bills, as of month end.
   const report = moneyAhead(moneyAheadInputs(webTransactions(rows.filter(row => row.date <= end),
     { categoryOf: id => categories.find(cat => cat.id === id), flowOf }), plans), endDay);
+  // Bills like electricity move every month, so two alike in a row prove little.
+  // Look back over the merchant's charges of about this size; other services
+  // it bills for are left aside.
+  const wasSteady = (changed, before) => {
+    const earlier = (byBrand.get(brandOf(changed)) || []).filter(row => row.date < changed.date && Math.abs(row.cents - before) <= before * LIMITS.similarShare)
+      .sort((a, b) => b.date.localeCompare(a.date)).slice(0, LIMITS.steadyCharges);
+    return earlier.length === LIMITS.steadyCharges && earlier.every(row => Math.abs(row.cents - before) <= Math.max(LIMITS.priceCents, before * LIMITS.steadyShare));
+  };
   const priced = new Set(subscriptions.map(item => brandKey(item.merchant)));
   const duplicates = [];
   for (const change of report.changes) {
@@ -163,7 +172,7 @@ export function monthReport(allRows, month, today = new Date(), { plans = {}, in
     const cents = Math.round(change.amount * 100);
     if (change.reason === 'amount' && !priced.has(brandOf(latest))) {
       const before = Math.round(change.previousAmount * 100);
-      subscriptions.push({ kind: 'price', merchant: latest.merchant, cents, before, ids: change.transactionIDs, impact: Math.abs(cents - before) * 12 });
+      if (wasSteady(latest, before)) subscriptions.push({ kind: 'price', merchant: latest.merchant, cents, before, ids: change.transactionIDs, impact: Math.abs(cents - before) * 12 });
     }
     if (change.reason === 'possibleDuplicate' && !change.transactionIDs.some(id => isRefunded(byId.get(id)))) {
       duplicates.push({ kind: 'duplicate', merchant: latest.merchant, cents, ids: change.transactionIDs, gap: gapOf(change.transactionIDs, byId), impact: cents });
