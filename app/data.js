@@ -39,6 +39,9 @@ function plaidLogo(value) {
   if (typeof value !== 'string' || !value) return '';
   try { const url = new URL(value); const host = url.hostname.toLowerCase(); return url.protocol === 'https:' && (host === 'plaid.com' || host.endsWith('.plaid.com')) ? url.href : ''; } catch { return ''; }
 }
+// The app saves the pension beside the plan, so versions up to 1.0.30 can't
+// erase it when they save the plan (RetirementPlanStore.pensionKey on iOS).
+const withPension = (plan, pension) => plan && typeof plan === 'object' && !Array.isArray(plan) ? { ...plan, pension: pension ?? null } : plan ?? null;
 const plainObject = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 function rows(value) { if (!Array.isArray(value)) throw new DataError('INVALID_SYNC_RESPONSE'); return value; }
 function belongs(row, householdId) {
@@ -165,7 +168,7 @@ export function normalizeSnapshot(profile, billing, payload) {
     // Planning blobs are parsed by preview/planning.js, which rejects any
     // shape the app itself would not accept.
     plans: {
-      retirement: preferences.get('candor_retirement_plan') ?? null, loans: preferences.get('candor_debt_loans') ?? null,
+      retirement: withPension(preferences.get('candor_retirement_plan'), preferences.get('candor_retirement_pension')), loans: preferences.get('candor_debt_loans') ?? null,
       ownership: preferences.get('candor_ownership_split') ?? null,
       nicknames: plainObject(preferences.get('candor_account_nicknames')), hideIdle: preferences.get('candor_hide_idle_accounts') === true,
       recurring: recurringChoices(settings.recurring_overrides),

@@ -41,6 +41,7 @@ export function parseRetirementPlan(raw) {
   const obj=v=>v && typeof v==='object' && !Array.isArray(v);
   const ss=v=>obj(v) && Object.keys(v).length===1 &&
     (obj(v.auto) || obj(v.disabled) || (obj(v.custom) && money(v.custom.annualAmount) && range(v.custom.startAge,62,70)));
+  const pension=v=>obj(v) && money(v.annualAmount) && range(v.startAge,18,110) && typeof v.indexed==='boolean';
   const ages=(age,end)=>range(age,18,90) && end>age &&
     (raw.mode==='fire'?range(end,40,55):raw.mode==='traditional' && range(end,55,75));
   if(!ages(raw.currentAge,raw.targetRetirementAge) || !money(raw.annualSalary) || !pct(raw.contributionPercent) ||
@@ -48,6 +49,7 @@ export function parseRetirementPlan(raw) {
     !money(raw.annualRaisePercent) || raw.annualRaisePercent>15 || !money(raw.targetAnnualSpending) ||
     (raw.includesPartner && (!ages(raw.spouseCurrentAge,raw.spouseTargetRetirementAge) || !money(raw.spouseAnnualSalary) ||
       !pct(raw.spouseContributionPercent) || (raw.spouseSocialSecurity!=null && !ss(raw.spouseSocialSecurity)))) ||
+    (raw.pension!=null && !pension(raw.pension)) ||
     (raw.realGrowthRateOverride!=null && (!money(raw.realGrowthRateOverride) || raw.realGrowthRateOverride>.10)) ||
     (raw.healthcareAnnualCostPerAdultOverride!=null && !money(raw.healthcareAnnualCostPerAdultOverride)) ||
     !obj(raw.accountOverrides) || !Object.values(raw.accountOverrides).every(v=>typeof v==='boolean') ||
@@ -63,6 +65,7 @@ export function parseRetirementPlan(raw) {
     spouseCurrentAge: integer(raw.spouseCurrentAge, null), spouseTargetRetirementAge: integer(raw.spouseTargetRetirementAge, null),
     spouseAnnualSalary: finite(raw.spouseAnnualSalary), spouseContributionPercent: finite(raw.spouseContributionPercent),
     spouseSocialSecurity: raw.spouseSocialSecurity == null ? null : socialSecurity(raw.spouseSocialSecurity),
+    pension: raw.pension == null ? null : { amount: raw.pension.annualAmount, startAge: raw.pension.startAge, indexed: raw.pension.indexed },
     annualRaisePercent: finite(raw.annualRaisePercent, 3), stepUpContribution: raw.stepUpContribution === true,
     targetAnnualSpending: finite(raw.targetAnnualSpending),
     kids: Array.isArray(raw.kids) ? raw.kids.filter(kid => kid && typeof kid === 'object').map(kid => ({ currentAge: integer(kid.currentAge, 0), educationCost: Math.max(0, finite(kid.educationCost)) })) : [],
@@ -177,8 +180,21 @@ export function retirementProjection(plan, currentBalance) {
   else if (streams.length >= 2) { phase0 = streams[0].year; phase1 = streams[1].year - streams[0].year; phase1Offset = streams[0].amount; phase2Offset = streams[0].amount + streams[1].amount; }
   const rate = 1 / RETIREMENT.safeWithdrawalMultiplier;
   const bridge = (spending, years, after) => years > 0 ? Math.max(0, spending) * ((1 - (1 + rate) ** -years) / rate) / (1 + rate) ** after : 0;
-  const spendingCapital = bridge(plan.targetAnnualSpending, phase0, 0) + bridge(plan.targetAnnualSpending - phase1Offset, phase1, phase0)
+  const capitalAfterSS = bridge(plan.targetAnnualSpending, phase0, 0) + bridge(plan.targetAnnualSpending - phase1Offset, phase1, phase0)
     + Math.max(0, plan.targetAnnualSpending - phase2Offset) * RETIREMENT.safeWithdrawalMultiplier / (1 + rate) ** (phase0 + phase1);
+  // Each year's pension at the same 4% rate, counting only spending Social
+  // Security doesn't cover. A fixed pension loses 2% of buying power a year.
+  let pensionOffset = 0;
+  if (plan.pension?.amount > 0) {
+    const firstYear = Math.max(0, plan.pension.startAge - plan.currentAge - jointYears);
+    const inflation = plan.pension.indexed ? 1 : 1 + RETIREMENT.assumedInflation;
+    for (let year = firstYear + 1; year <= 1000; year++) {
+      const benefits = streams.reduce((sum, s) => sum + (year > s.year ? s.amount : 0), 0);
+      const payment = plan.pension.amount / inflation ** (jointYears + year);
+      pensionOffset += Math.min(Math.max(0, plan.targetAnnualSpending - benefits), payment) / (1 + rate) ** year;
+    }
+  }
+  const spendingCapital = Math.max(0, capitalAfterSS - pensionOffset);
   const requiredNestEgg = spendingCapital + education + healthcare;
   const gap = projectedBalance - requiredNestEgg;
   let prior=0,firstUnfundedAge=null,unfundedAmount=0;
@@ -197,7 +213,8 @@ export function retirementProjection(plan, currentBalance) {
     breakdown: {
       currentBalance: Math.max(0, currentBalanceFV), contributions: Math.max(0, projectedBalance - currentBalanceFV),
       spending: Math.max(0, spendingCapital), education: Math.max(0, education), healthcare: Math.max(0, healthcare),
-      socialSecurity: Math.max(0, plan.targetAnnualSpending * RETIREMENT.safeWithdrawalMultiplier - spendingCapital),
+      socialSecurity: Math.max(0, plan.targetAnnualSpending * RETIREMENT.safeWithdrawalMultiplier - capitalAfterSS),
+      pension: capitalAfterSS - spendingCapital,
     },
   };
 }
