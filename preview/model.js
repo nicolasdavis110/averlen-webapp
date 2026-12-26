@@ -1,4 +1,4 @@
-import { transactions as specs } from './demo.js?v=834c8483e8';
+import { transactions as specs } from './demo.js?v=08958c1e5c';
 
 // This preview is intentionally isolated from authentication, storage, and APIs.
 export const categories = [
@@ -225,8 +225,16 @@ export function pace(rows, month, today = new Date()) {
 }
 // Trends: each category against your typical month (up to 12 prior covered
 // months with data), through the same day while the month is in progress.
+// Which earlier months say what is "usual"; Trends and the monthly report share
+// it. A month with less than half this one's active days is probably only partly
+// recorded, unless most of a longer history is like that: then the household is.
+export const wellRecorded = now => history => {
+  const activeDays = list => new Set(list.map(row => row.date)).size, days = activeDays(now);
+  const full = history.filter(entry => activeDays(entry.rows) * 2 >= days);
+  return history.length < 3 || full.length * 2 >= history.length ? full : history;
+};
 export function trendsComparison(rows, month, today = new Date(), options = {}) {
-  rows = rows.filter(tx => !tx.trendExcluded);
+  rows = rows.filter(tx => !tx.trendExcluded && flowOf(tx) !== 'excluded');
   const isCurrent = month === localDateKey(today).slice(0, 7), cutoff = options.cutoff ?? (isCurrent ? today.getDate() : 31);
   let history = [];
   for (let offset = 1; offset <= (options.previous ? 1 : 12); offset++) {

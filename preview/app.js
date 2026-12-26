@@ -1,13 +1,13 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=834c8483e8';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=834c8483e8';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=834c8483e8';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=834c8483e8';
-import { monthReport, reportMonth, reportCardMonth } from './report.js?v=834c8483e8';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=834c8483e8';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=834c8483e8';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=834c8483e8';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=08958c1e5c';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, wellRecorded, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=08958c1e5c';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=08958c1e5c';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=08958c1e5c';
+import { monthReport, reportMonth, reportCardMonth } from './report.js?v=08958c1e5c';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=08958c1e5c';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=08958c1e5c';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=08958c1e5c';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=834c8483e8';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=08958c1e5c';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -1101,7 +1101,11 @@ function trends() {
   // starts a new window ending in that month.
   const anchor = state.trendAnchor || state.month;
   const cutoff = anchor === currentMonth ? today.getDate() : 31;
-  const comparison = trendsComparison(trendRows, state.month, today, { cutoff, previous: !state.compareAverage });
+  // The monthly report's "usual". A month in progress has too few days to judge
+  // how well the others were recorded.
+  const recorded = wellRecorded(forMonth(trendRows, state.month));
+  const baseline = state.compareAverage && anchor !== currentMonth ? history => { const kept = recorded(history); return kept.length ? kept : history; } : undefined;
+  const comparison = trendsComparison(trendRows, state.month, today, { cutoff, previous: !state.compareAverage, baseline });
   const series = monthlySeries(trendRows, anchor, today);
   series.typical = comparison.reference;
   const isCurrent = anchor === currentMonth;
