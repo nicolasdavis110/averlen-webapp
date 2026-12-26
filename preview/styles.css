@@ -488,7 +488,7 @@ b.status-onTrack { color: var(--green); } b.status-needsAttention { color: var(-
 .accounts-heading .section-label { margin: 0; }
 .accounts-heading .button { min-height: 34px; padding: 8px 11px; font-size: 10px; }
 .ledger { padding: 0; overflow: hidden; }
-.ledger-group+.ledger-group { border-top: 1px solid var(--line); }
+.ledger-group+.ledger-group, .ledger-side+.ledger-side { border-top: 1px solid var(--line); }
 .ledger-head { display: flex; align-items: center; gap: 8px; padding: 16px 22px; background: var(--soft); border-bottom: 1px solid var(--line); font-size: 11px; font-weight: 550; color: var(--muted); }
 .ledger-head svg { width: 14px; height: 14px; }
 .ledger-head strong { margin-left: auto; font-weight: 550; font-variant-numeric: tabular-nums; }
@@ -931,6 +931,11 @@ dialog select, #delete-confirmation { width: 100%; }
   .history-card { flex: 1 0 auto; display: flex; flex-direction: column; }
   .history-card>.history-wrap { flex: 1 0 auto; display: flex; flex-direction: column; }
   .history-card .history-chart { flex: 1 0 220px; }
+  .wealth-layout { grid-template-columns: minmax(0,1fr) minmax(0,1.35fr); }
+  .wealth-column>.plan-cards { flex: 1 0 auto; }
+  .wealth-accounts { grid-column: 1 / -1; }
+  .ledger { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); }
+  .ledger-side+.ledger-side { border-top: 0; border-left: 1px solid var(--line); }
   .settings-column>.settings-card:last-child { flex: 1 0 auto; display: flex; flex-direction: column; }
   .settings-column>.settings-card:last-child>.settings-row { flex: 1 0 auto; }
 }
