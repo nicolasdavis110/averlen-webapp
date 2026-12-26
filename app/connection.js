@@ -1,7 +1,7 @@
-import { mergeLoanEdits } from '../preview/planning.js?v=860758f542';
-import { MAX_HISTORY } from '../preview/conversation.js?v=860758f542';
-import { createIdleGuard } from './idle.js?v=860758f542';
-import { normalizeSnapshot, normalizeBankAccounts, accountsTurnedOff, canSwitchAccounts, applyConfirmedChanges } from './data.js?v=860758f542';
+import { mergeLoanEdits } from '../preview/planning.js?v=e11990d01a';
+import { MAX_HISTORY } from '../preview/conversation.js?v=e11990d01a';
+import { createIdleGuard } from './idle.js?v=e11990d01a';
+import { normalizeSnapshot, normalizeBankAccounts, accountsTurnedOff, canSwitchAccounts, applyConfirmedChanges } from './data.js?v=e11990d01a';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -96,6 +96,7 @@ export function safeMessage(error) {
     ACCOUNT_NOT_YOURS: 'Only the person who connected this bank can turn its accounts off or on.',
     ACCOUNT_NOT_FOUND: 'This bank no longer shares that account. Reload to see your current accounts.',
     ACCOUNT_NOT_CHANGED: 'This account couldn’t be changed, so it’s still as it was. Please try again in a moment.',
+    HISTORY_NOT_READY: 'This bank is still sending its older transactions, so nothing was changed. Try again later today.',
     ACCOUNT_UNCONFIRMED: 'We couldn’t confirm whether this account was changed. Check your connection, then open Connected banks again to see.',
     ITEM_LOGIN_REQUIRED: 'This bank needs you to sign in again first.',
     BANK_SIGN_IN_NOT_YOURS: 'Only the person who connected this bank can sign in to it again.',
@@ -735,7 +736,7 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
           if (result.success === true && Number.isSafeInteger(count)) return { count };
           failure = new ConnectionError('INVALID_RESPONSE');
         } catch (error) {
-          if (['SESSION_CHANGED', 'ACCOUNT_NOT_FOUND', 'ITEM_LOGIN_REQUIRED', 'HOUSEHOLD_BUSY', 'HOUSEHOLD_CHANGED'].includes(error.code) || [401, 402, 429].includes(error.status)) throw error;
+          if (['SESSION_CHANGED', 'ACCOUNT_NOT_FOUND', 'HISTORY_NOT_READY', 'ITEM_LOGIN_REQUIRED', 'HOUSEHOLD_BUSY', 'HOUSEHOLD_CHANGED'].includes(error.code) || [401, 402, 429].includes(error.status)) throw error;
           failure = error;
         }
         // Averlen's own error means it stopped and nothing was saved.

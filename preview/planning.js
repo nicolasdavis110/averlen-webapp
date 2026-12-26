@@ -101,7 +101,7 @@ export function currentPlanning(raw, now) {
 // savings/HSA/money market by default, investment-icon manual assets, and any
 // per-account choice the user made in the app.
 export function retirementEligibleBalance(plan, accounts) { return retirementBalances(plan,accounts).total; }
-export function retirementBalances(plan, { bankAccounts = [], manualAccounts = [] } = {}) {
+export function retirementBalances(plan, { bankAccounts = [], manualAccounts = [], accountsOff = [] } = {}) {
   let total = 0, incomplete=false;
   const seen=new Set();
   const valid=(id,balance)=>{
@@ -125,7 +125,9 @@ export function retirementBalances(plan, { bankAccounts = [], manualAccounts = [
     const balance = account.cents / 100;
     if (valid(account.id.toUpperCase(),balance) && balance>0) total+=balance;
   }
-  if(Object.entries(plan.accountOverrides).some(([id,on])=>on && !seen.has(id) && !manualAccounts.some(a=>a.asset && sameId(a.id,id)))) incomplete=true;
+  // An account someone turned off is left out on purpose, not missing.
+  const off=new Set(accountsOff.map(a=>a.id));
+  if(Object.entries(plan.accountOverrides).some(([id,on])=>on && !seen.has(id) && !off.has(id) && !manualAccounts.some(a=>a.asset && sameId(a.id,id)))) incomplete=true;
   return {total,incomplete};
 }
 
@@ -253,9 +255,10 @@ export function parseLoans(raw) {
   });
 }
 // Use a view-only copy. Never sync a projected or refreshed balance as a manual entry.
-export function resolveLoans(loans, accounts, asOf) {
-  const seen=new Set();
-  return loans.map(l=>{
+// A loan that follows an account someone turned off comes back with it.
+export function resolveLoans(loans, accounts, asOf, accountsOff = []) {
+  const seen=new Set(), off=new Set(accountsOff.map(a=>a.id));
+  return loans.filter(l=>l.followBank===false || !off.has(l.connectedAccountId)).map(l=>{
     const id=l.connectedAccountId;
     if (!id) return l;
     if (seen.has(id)) return {...l,reviewReason:'Duplicate connected loan. Review in Edit.'};

@@ -37,6 +37,10 @@ test('validate synced rows and deduplicate accounts without overwriting manual b
   for (const bad of [{missingBalance:true},{currency:'EUR'}]) assert.ok(debtPortfolio(resolveLoans([l],[{...bank,...bad}],now),now).incomplete);
   const manual=resolveLoans([{...l,followBank:false}],[bank],now);
   assert.equal(loanResult(manual[0],now).currentBalance,300000);
+  // A turned-off account takes its loan along, unless the balance is kept by hand.
+  assert.ok(debtPortfolio(resolveLoans([l],[],now),now).incomplete);
+  assert.deepEqual(resolveLoans([l],[],now,[{id:'one'}]),[]);
+  assert.equal(resolveLoans([{...l,followBank:false}],[],now,[{id:'one'}]).length,1);
   const p=debtPortfolio([l,{...l,id:'duplicate'}],now);
   assert.equal(p.totalBalance,300000);assert.ok(p.incomplete);assert.equal(p.debtFreeDate,null);
 });

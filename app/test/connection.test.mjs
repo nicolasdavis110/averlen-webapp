@@ -506,6 +506,7 @@ test('a failed or lost account change says what really happened and is never sen
     [{ status: 500, body: { error: 'Failed to change this account.' } }, 'ACCOUNT_NOT_CHANGED'],
     [{ status: 500, body: { error: 'Failed.', code: 'ITEM_LOGIN_REQUIRED' } }, 'ITEM_LOGIN_REQUIRED'],
     [{ status: 404, body: { error: 'Account not found.', code: 'ACCOUNT_NOT_FOUND' } }, 'ACCOUNT_NOT_FOUND'],
+    [{ status: 409, body: { error: 'Still sending.', code: 'HISTORY_NOT_READY' } }, 'HISTORY_NOT_READY'],
     [{ status: 409, body: { error: 'Busy.', code: 'HOUSEHOLD_BUSY' } }, 'HOUSEHOLD_BUSY'],
     [{ status: 502, body: {} }, 'ACCOUNT_UNCONFIRMED'],
     [{ lost: true }, 'ACCOUNT_UNCONFIRMED'],
