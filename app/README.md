@@ -39,6 +39,11 @@ an isolated checkout of that exact commit and contains no runtime secrets.
   cdn.plaid.com only then (`app/plaid.js`). It needs the server's `web: true`
   link tokens; older servers read as not available. Connecting a new bank is
   still app-only. QA: `?banks=mixed|fail|plaid`.
+- In the same list, that person can turn a single account off or on
+  (`/turn_off_account`, `/turn_on_account`). The server then leaves it out of
+  balances and downloads for the whole household and names it in `/get_balances`
+  as `turned_off`. The buttons appear only when the server sends that list. QA:
+  `?accounts=ok|fail|lost`.
 - The Ask Averlen dialog (toolbar on each signed-in page, `config.questionsEnabled`, off until the server's
   migration 042 and `AI_QUESTIONS_ENABLED` are live) posts one question at a
   time to `/api/ask` with the browser's time zone, up to four prior questions

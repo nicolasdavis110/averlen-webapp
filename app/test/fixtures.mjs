@@ -65,6 +65,17 @@ export function fakeServer(data = fixture()) {
       if (reply.lost) throw new TypeError('Failed to fetch');
       return new Response(JSON.stringify(reply.body), { status: reply.status });
     }
+    else if (['/turn_off_account', '/turn_on_account'].includes(path) && options.method === 'POST') {
+      const { item_id: item, account_id: id } = JSON.parse(options.body), off = path === '/turn_off_account', bank = data.balances[item];
+      const reply = data.switchAccount ? await data.switchAccount({ item, id, off }) : { status: 200, body: { success: true, [off ? 'removed' : 'added']: 3 } };
+      if (reply.body?.success || reply.changed) {
+        const [from, to] = off ? [bank.accounts, bank.turned_off] : [bank.turned_off, bank.accounts];
+        const [account] = from.splice(from.findIndex(row => row.id === id), 1);
+        to.push(off ? { ...account, was: account.balances, balances: undefined } : { ...account, balances: account.was });
+      }
+      if (reply.lost) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify(reply.body), { status: reply.status });
+    }
     else if (path === '/get_balances' && options.method === 'POST') { body = data.balances[JSON.parse(options.body).item_id]; if (!body || body.code) return new Response(JSON.stringify(body || {}), { status: 500 }); }
     else if (path === '/api/sync/push' && data.settingsPush) body = await data.settingsPush(JSON.parse(options.body));
     else if (path === '/api/auth/export') body = { transactions: data.payload.changes.transactions };

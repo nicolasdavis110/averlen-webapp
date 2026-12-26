@@ -1,7 +1,7 @@
-import { mergeLoanEdits } from '../preview/planning.js?v=94339ca392';
-import { MAX_HISTORY } from '../preview/conversation.js?v=94339ca392';
-import { createIdleGuard } from './idle.js?v=94339ca392';
-import { normalizeSnapshot, normalizeBankAccounts, applyConfirmedChanges } from './data.js?v=94339ca392';
+import { mergeLoanEdits } from '../preview/planning.js?v=860758f542';
+import { MAX_HISTORY } from '../preview/conversation.js?v=860758f542';
+import { createIdleGuard } from './idle.js?v=860758f542';
+import { normalizeSnapshot, normalizeBankAccounts, accountsTurnedOff, canSwitchAccounts, applyConfirmedChanges } from './data.js?v=860758f542';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -93,6 +93,11 @@ export function safeMessage(error) {
     MEMBER_NOT_FOUND: 'That person is no longer in your household. Reload to see who is.',
     BANK_NOT_YOURS: 'Only the person who connected this bank can disconnect it.',
     BANK_NOT_DISCONNECTED: 'This bank couldn’t be disconnected, so it’s still connected. Please try again in a moment.',
+    ACCOUNT_NOT_YOURS: 'Only the person who connected this bank can turn its accounts off or on.',
+    ACCOUNT_NOT_FOUND: 'This bank no longer shares that account. Reload to see your current accounts.',
+    ACCOUNT_NOT_CHANGED: 'This account couldn’t be changed, so it’s still as it was. Please try again in a moment.',
+    ACCOUNT_UNCONFIRMED: 'We couldn’t confirm whether this account was changed. Check your connection, then open Connected banks again to see.',
+    ITEM_LOGIN_REQUIRED: 'This bank needs you to sign in again first.',
     BANK_SIGN_IN_NOT_YOURS: 'Only the person who connected this bank can sign in to it again.',
     BANK_SIGN_IN_OFF: 'Signing in to a bank isn’t available on the website yet. Use the iPhone or iPad app for now.',
     BANK_SIGN_IN_UNFINISHED: 'This bank still needs you to sign in again. Please try once more in a moment.',
@@ -316,6 +321,8 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
           if (failure) throw failure.reason;
           const items = reads.map(read => read.value);
           normalized.bankAccounts = normalizeBankAccounts(items);
+          normalized.accountsOff = accountsTurnedOff(items);
+          normalized.canSwitchAccounts = canSwitchAccounts(items);
           normalized.bankReadAt = Date.now();
         } catch (error) {
           if (error.code === 'SESSION_CHANGED') throw error;
@@ -704,6 +711,40 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         // Averlen's own error means it stopped. With no answer from Averlen,
         // the server may still be working on it.
         throw new ConnectionError(failure.fromAverlen ? 'BANK_NOT_DISCONNECTED' : 'BANK_UNCONFIRMED', failure.status);
+      } finally { busy = false; }
+    },
+    // Turns one account of a bank off or on, for a bank this person connected.
+    // Turning off asks whether its past transactions go too. The server saves
+    // everything together or not at all, so if the reply is lost, the bank's own
+    // list says which happened.
+    async switchAccount(bankId, accountId, { off, removeTransactions = false }) {
+      if (busy) throw new ConnectionError('REQUEST_BUSY');
+      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      const context = capture();
+      busy = true;
+      try {
+        const bank = bankList(await request('/list_connected_accounts', { method: 'POST', context, body: {} })).find(row => row.id === bankId);
+        if (!bank) throw new ConnectionError('BANK_GONE');
+        if (!bank.canManage) throw new ConnectionError('ACCOUNT_NOT_YOURS');
+        let failure;
+        try {
+          // Reading two years of history from the bank can take a while.
+          const result = await request(off ? '/turn_off_account' : '/turn_on_account', { method: 'POST', context, timeout: Math.max(timeoutMs, 90000),
+            body: { item_id: bankId, account_id: accountId, ...(off ? { remove_transactions: removeTransactions === true } : {}) } });
+          const count = off ? result.removed : result.added;
+          if (result.success === true && Number.isSafeInteger(count)) return { count };
+          failure = new ConnectionError('INVALID_RESPONSE');
+        } catch (error) {
+          if (['SESSION_CHANGED', 'ACCOUNT_NOT_FOUND', 'ITEM_LOGIN_REQUIRED', 'HOUSEHOLD_BUSY', 'HOUSEHOLD_CHANGED'].includes(error.code) || [401, 402, 429].includes(error.status)) throw error;
+          failure = error;
+        }
+        // Averlen's own error means it stopped and nothing was saved.
+        if (failure.fromAverlen) throw new ConnectionError('ACCOUNT_NOT_CHANGED', failure.status);
+        let after;
+        try { after = await request('/get_balances', { method: 'POST', context, body: { item_id: bankId } }); }
+        catch (error) { if (error.code === 'SESSION_CHANGED') throw error; throw new ConnectionError('ACCOUNT_UNCONFIRMED'); }
+        if (!Array.isArray(after.turned_off) || after.turned_off.some(account => account?.id === accountId) !== off) throw new ConnectionError('ACCOUNT_UNCONFIRMED');
+        return { count: null };
       } finally { busy = false; }
     },
     // Opens Plaid's window to sign in to a bank again, then asks the bank for
