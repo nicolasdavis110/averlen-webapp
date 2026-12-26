@@ -1,4 +1,4 @@
-import { transactions as specs } from './demo.js?v=e11990d01a';
+import { transactions as specs } from './demo.js?v=634d15f413';
 
 // This preview is intentionally isolated from authentication, storage, and APIs.
 export const categories = [
@@ -243,7 +243,7 @@ export function trendsComparison(rows, month, today = new Date(), options = {}) 
   const drivers = categories.filter(cat => cat.id !== 'income' && cat.income !== true && !cat.excluded).map(cat => {
     const current = now.find(row => row.id === cat.id)?.cents || 0, typical = Math.round(typicalOf(cat.id));
     return { ...cat, current, typical, delta: current - typical };
-  }).filter(cat => cat.delta !== 0).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 3);
+  }).filter(cat => cat.delta !== 0).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, options.limit ?? 3);
   const typicalTotal = history.reduce((sum, row) => sum + totals(row.rows).spending, 0) / count;
   return { available: true, reference: Math.round(typicalTotal), prior: history.at(-1).month, label, count, drivers, totalDelta: totals(forMonth(rows, month, cutoff)).spending - Math.round(typicalTotal) };
 }

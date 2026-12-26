@@ -1,4 +1,4 @@
-import { createAppleSignIn } from './apple.js?v=e11990d01a';
+import { createAppleSignIn } from './apple.js?v=634d15f413';
 
 // Pinned to the version already used by Averlen's account-action website.
 export async function createFirebaseAdapter(config, appleConfig = null) {
