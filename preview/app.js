@@ -1,12 +1,13 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=55a03ef99c';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=55a03ef99c';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=55a03ef99c';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=55a03ef99c';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=55a03ef99c';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=55a03ef99c';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=55a03ef99c';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=591e4714a9';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=591e4714a9';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=591e4714a9';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=591e4714a9';
+import { monthReport, reportMonth, reportCardMonth } from './report.js?v=591e4714a9';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=591e4714a9';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=591e4714a9';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=591e4714a9';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=55a03ef99c';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=591e4714a9';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -986,7 +987,7 @@ function home() {
     <small>${story.offset ? `${esc(story.offset.name)} ${direction(story.offset.delta)} ${money(Math.abs(story.offset.delta))} over the same period.` :
       Math.abs(rest) >= 100 ? `Everything else was ${money(Math.abs(rest))} ${rest > 0 ? 'higher' : 'lower'} combined.` : `${money(story.current)} vs ${money(story.previous)} last month`}</small></span><span aria-hidden="true">›</span></button>` : '';
   const allocation = categoryTotals(data);
-  main.innerHTML = `<div class="home-layout${story ? '' : ' no-attention'}${allocation.length < 5 ? ' compact-breakdown' : ''}">
+  main.innerHTML = `${monthlyReportCard()}<div class="home-layout${story ? '' : ' no-attention'}${allocation.length < 5 ? ' compact-breakdown' : ''}">
     <section class="card home-overview">
       <div class="overview-heading"><div class="overline">Spent in ${longMonth(state.month)}</div><span class="period-tag">${state.month === currentMonth ? 'Month to date' : monthLabel(state.month)}</span></div>
       <div class="hero-number">${money(sum.spending)}</div>
@@ -1139,7 +1140,7 @@ function trends() {
   main.innerHTML = `<div class="grid"><section class="card"><div class="section-heading"><div><h2>Spending over time</h2><p class="card-subtitle">${isCurrent ? `Through day ${series.cutoff} of each month` : 'Spending by month'}</p></div><div class="projected"><strong>${selected && forMonth(trendRows,state.month,cutoff).length ? compact(selected.spending) : 'No data'}</strong><span>${monthLabel(state.month)}</span></div></div><div class="bars${state.month !== currentMonth ? ' has-selection' : ''}" style="--t:${series.typical ? (series.typical / max).toFixed(3) : 0}">${series.typical ? '<span class="typical-rule" aria-hidden="true"></span>' : ''}${trend.length ? `<svg class="trend-line" role="img" aria-label="3-month trend: ${esc(trend.map(point => `${shortMonth(point.month)} ${compact(Math.round(point.value))}`).join(', '))}"></svg>` : ''}${series.bars.map(bar => `<div class="bar-group"><button aria-pressed="${bar.month === state.month}" class="bar-button ${bar.month === state.month ? 'selected' : ''}${bar.hasData ? '' : ' missing'}" data-month="${bar.month}" style="--h:${(bar.spending / max).toFixed(3)}" aria-label="Explore ${monthLabel(bar.month)}, ${bar.hasData ? money(bar.spending)+' spending' : 'No data'}" title="${monthLabel(bar.month)} · ${bar.hasData ? money(bar.spending) : 'No data'}"></button><span class="bar-month">${shortMonth(bar.month)}</span></div>`).join('')}</div>${trend.length || series.typical ? `<div class="chart-legend">${trend.length ? '<span><i class="swatch trend"></i>3-mo trend</span>' : ''}${series.typical ? `<span><i class="swatch dashed"></i>${compact(series.typical)} ${state.compareAverage ? 'usual' : 'previous month'}</span>` : ''}</div>` : ''}<p class="legend">Select a bar to see what changed that month.</p></section><section class="card"><h2>What changed · ${periodName(state.month,cutoff)}</h2>
     <div class="segmented dashboard-switch"><button data-basis="previous" aria-pressed="${!state.compareAverage}">Previous month</button><button data-basis="average" aria-pressed="${state.compareAverage}">Usual</button></div>
     <p class="delta-summary" role="status">${esc(summaryLine)}</p>
-    ${drivers}${other}${detail}</section><section class="card report-card full"><div class="insight-icon">${icon('activity')}</div><div><h2>Your monthly report</h2><p class="subtle">See income, spending, and the purchases behind ${monthLabel(state.month)} in one place.</p></div><button class="button" data-action="monthly-report">Open report →</button></section></div>`;
+    ${drivers}${other}${detail}</section><section class="card report-card full"><div class="insight-icon">${icon('activity')}</div><div><h2>Your ${longMonth(reportMonth(state.month, today))} report</h2><p class="subtle">What stood out that month, and what is worth a second look.</p></div><button class="button" data-action="monthly-report">Open report →</button></section></div>`;
   drawTrendLine(trend, max);
   main.querySelectorAll('[data-driver],[data-basis]').forEach(button => button.addEventListener('click', () => {
     if (button.dataset.driver) state.driver = button.dataset.driver;
@@ -2561,15 +2562,86 @@ function exportSample() {
   setTimeout(() => URL.revokeObjectURL(url), 1000); announce('Sample data exported.');
 }
 function navigate(destination) { if (dialog.open) dialog.close(); if (location.hash === `#${destination}`) route(); else location.hash = destination; }
-function showMonthlyReport() {
-  const data = forMonth(rows.filter(row => !row.trendExcluded), state.month, homeCutoff());
-  openDialog(`${monthLabel(state.month)} report`, `${summary(data, { compact: true })}<p class="subtle">${state.month === currentMonth ? `Month to date through ${dateLabel(asOf)}.` : 'Completed month.'} ${state.liveData ? 'Saved records; your Trends exclusions are applied.' : 'Sample transactions only.'}</p><div class="report-categories">${categoryList(data)}</div>`);
+// MARK: Monthly report (rules in report.js)
+let monthlyReportCache = { key: '', report: null };
+function monthlyReport(month) {
+  const live = state.liveData;
+  const key = [month, asOf, rows.length, rows.map(row => [row.category, +!!row.deleted, +!!row.excluded, +!!row.trendExcluded].join()).join(';')].join('|');
+  if (monthlyReportCache.key === key && monthlyReportCache.liveData === live) return monthlyReportCache.report;
+  const report = monthReport(rows, month, today, { plans: live ? live.plans?.recurring || {} : samplePlans,
+    incomplete: Boolean(live?.banksUnavailable || live?.skippedTransactions || live?.recordsUnavailable),
+    skipCategoryIds: categories.filter(c => c.id === 'utilities').map(c => c.id) });
+  monthlyReportCache = { key, liveData: live, report };
+  return report;
+}
+function reportHeadline({ month, spent, comparison, headline }) {
+  const name = longMonth(month);
+  if (!comparison) return { title: `${name}: ${money(spent)} spent`, why: 'There isn’t enough history yet to compare this month.' };
+  const against = comparison.usual ? 'your usual month' : longMonth(comparison.prior);
+  if (headline.direction === 'flat') return { title: `${name}: about the same as ${against}`, why: '' };
+  const { purchase, categories: names, offset, direction } = headline;
+  const elsewhere = offset ? `, partly offset by ${direction === 'more' ? 'lower' : 'higher'} spending elsewhere` : '';
+  const why = purchase ? `${offset ? 'The biggest reason was' : 'Most of it was'} ${purchase.count === 1 ? `one ${money(purchase.cents)} charge` : `${money(purchase.cents)} across ${purchase.count} charges`} at ${purchase.merchant}${elsewhere}.`
+    : names ? `${offset ? 'The biggest reason was' : 'Most of it was'} ${direction === 'more' ? 'higher' : 'lower'} spending on ${names.join(' and ')}${elsewhere}.`
+    : 'It was spread across several categories.';
+  return { title: `${name}: ${money(Math.abs(comparison.delta))} ${direction} than ${against}`, why };
+}
+const spelled = count => ['zero', 'one', 'two', 'three', 'four', 'five'][count] || String(count);
+function reportFinding(item) {
+  switch (item.kind) {
+    case 'oneTime': return ['One-time', item.merchant, `${exactMoney(item.cents)}${item.count > 1 ? ` across ${item.count} charges` : ''} in ${item.categoryName}. Nothing this large there in the six months before.`];
+    case 'creeping': return ['Creeping up', item.categoryName, `Above its earlier level ${spelled(item.months)} months in a row: ${money(item.cents)} this month${item.setAside ? ' without one-time purchases' : ''}, around ${money(item.before)} before.`];
+    case 'price': return ['Price change', item.merchant, `Went ${item.cents > item.before ? 'up' : 'down'} from ${exactMoney(item.before)} to ${exactMoney(item.cents)}.`];
+    case 'newSubscription': return ['New subscription', item.merchant, `${exactMoney(item.cents)} · ${item.cycle.label.toLowerCase()}, since ${dateLabel(item.since)}.`];
+    case 'stopped': return ['No recent charge', item.merchant, `Last charged ${exactMoney(item.cents)} on ${dateLabel(item.last)}. It may have been cancelled.`];
+    case 'duplicate': return ['Worth checking', item.merchant, `Two ${exactMoney(item.cents)} charges ${item.gap === 0 ? 'on the same day' : item.gap === 1 ? 'a day apart' : `${item.gap} days apart`}. They may be separate purchases.`];
+    default: return ['First time here', item.merchant, `${exactMoney(item.cents)}${item.count > 1 ? ` across ${item.count} charges` : ''}. No earlier charges from this merchant in your records.`];
+  }
+}
+function showMonthlyReport(month = reportMonth(state.month, today)) {
+  const report = monthlyReport(month), name = longMonth(month);
+  if (report.empty) { openDialog(`${monthLabel(month)} report`, empty(`No spending recorded in ${name}.`)); return; }
+  const { title, why } = reportHeadline(report);
+  const warning = report.incomplete ? `<p class="preview-note">Some records for ${name} may be missing, so this report may be incomplete.</p>` : '';
+  const list = report.findings.map(item => {
+    const [label, subject, detail] = reportFinding(item);
+    const picture = item.kind === 'creeping' ? catIcon(catFor(item.category)) : merchantIcon(item.ids);
+    return `<div class="coming-up-change"><button class="coming-up-change-open" data-report-finding="${esc(item.id)}" data-report-month="${month}">${picture}<span><span class="coming-up-change-title">${esc(label)}</span><strong>${esc(subject)}</strong><small>${esc(detail)}</small></span></button></div>`;
+  }).join('');
+  const quiet = report.incomplete ? 'Nothing stood out in the records we have.' : `Nothing unusual in ${name}.`;
+  openDialog(`${monthLabel(month)} report`, `<div class="month-report">${warning}<div><h3>${esc(title)}</h3>${why ? `<p class="subtle">${esc(why)}</p>` : ''}</div>
+    ${list || `<p class="month-report-quiet">${icon('check')}${esc(quiet)}</p>`}
+    <button class="text-button" data-report-trends="${month}">See the full breakdown in Trends →</button></div>`);
+}
+function showReportFinding(month, id) {
+  const item = monthlyReport(month).findings.find(finding => finding.id === id);
+  if (!item) { showMonthlyReport(month); return; }
+  const [label, subject] = reportFinding(item);
+  const found = item.ids.map(txId => rows.find(row => row.id === txId)).filter(Boolean);
+  if (item.kind !== 'creeping') found.sort((a, b) => b.date.localeCompare(a.date));
+  openDialog(subject, `<button class="text-button" data-report-back="${month}">← ${longMonth(month)} report</button><p class="subtle">${esc(label)} · ${item.kind === 'creeping' ? `${longMonth(month)} transactions, largest first.` : 'The transactions behind this.'}</p><div class="transaction-list">${found.map(tx => txRow(tx)).join('')}</div>`);
+}
+function openReportInTrends(month) {
+  const { comparison } = monthlyReport(month);
+  Object.assign(state, { month, trendAnchor: null, driver: null, compareAverage: Boolean(comparison?.usual) });
+  document.querySelector('#month').value = month;
+  navigate('trends');
+}
+function monthlyReportCard() {
+  const month = state.month === currentMonth ? reportCardMonth(today) : null;
+  if (!month || !rows.some(row => row.date.startsWith(month))) return '';
+  const report = monthlyReport(month);
+  if (report.empty) return '';
+  const { title } = reportHeadline(report), count = report.findings.length;
+  const note = count ? `${count} ${count === 1 ? 'thing' : 'things'} stood out` : report.incomplete ? 'Some records may be missing' : 'Nothing unusual';
+  return `<button class="card home-report" data-action="last-month-report"><span class="insight-icon">${icon('calendar')}</span><span><small>Your ${longMonth(month)} report</small><strong>${esc(title)}</strong><small>${note}</small></span><span class="chevron" aria-hidden="true">›</span></button>`;
 }
 
 function clearLiveRecords() {
   clearSaveNotice();
   Object.assign(state, resetDashboard());
   comingUpCache = { key: '', report: null };
+  monthlyReportCache = { key: '', report: null };
   subscriptionsCache = { key: '', items: [] };
   dismissedChanges.clear(); clearMerchantMatches();
   trendLineObserver?.disconnect(); trendLineObserver = null;
@@ -2751,7 +2823,7 @@ document.addEventListener('click', event => {
       'open-settings': () => navigate('settings'),
       logout: () => { if (isLivePage) { void liveSignOut(); return; } resetSample(); state.session = false; state.pendingRoute = null; state.deletedPreview = false; location.href = '../'; },
       'reset-sample': () => { if (isLivePage) { void liveConnection?.refresh(); return; } resetSample(); render(); announce('Sample changes reset.'); },
-      'monthly-report': showMonthlyReport, 'coming-up': () => showComingUp('upcoming'), subscriptions: showSubscriptions,
+      'monthly-report': () => showMonthlyReport(), 'last-month-report': () => showMonthlyReport(reportCardMonth(today) || undefined), 'coming-up': () => showComingUp('upcoming'), subscriptions: showSubscriptions,
       'living-stage': () => setStage(true), 'planning-stage': () => setStage(false), 'income-edit': editIncome,
       retirement: showRetirement, debt: showDebt, ownership: showOwnership,
       household: () => { void showHousehold(); },
@@ -2806,6 +2878,12 @@ document.addEventListener('click', event => {
     else if (choice === 'reload') location.reload();
     return;
   }
+  const finding = event.target.closest('[data-report-finding]');
+  if (finding) { showReportFinding(finding.dataset.reportMonth, finding.dataset.reportFinding); return; }
+  const reportBack = event.target.closest('[data-report-back]');
+  if (reportBack) { showMonthlyReport(reportBack.dataset.reportBack); return; }
+  const reportTrends = event.target.closest('[data-report-trends]');
+  if (reportTrends) { openReportInTrends(reportTrends.dataset.reportTrends); return; }
   const comingUpTab = event.target.closest('[data-coming-up-tab]');
   if (comingUpTab) { showComingUp(comingUpTab.dataset.comingUpTab); return; }
   const comingUpHistory = event.target.closest('[data-coming-up-history]');

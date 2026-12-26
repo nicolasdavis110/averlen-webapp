@@ -1,0 +1,162 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { monthReport, reportMonth, reportCardMonth, LIMITS } from './report.js';
+import { trendsComparison, addMonths } from './model.js';
+
+const today = new Date(2026, 11, 26, 12), month = '2026-11';
+let next = 0;
+const tx = (date, merchant, cents, category = 'groceries', extra = {}) => ({ id: `t${next++}`, date, merchant, cents, category, income: false, transfer: false, ...extra });
+/** A steady household: the same everyday spending each month through December. */
+function steady(count = 12) {
+  const rows = [];
+  for (let offset = -1; offset < count; offset++) {
+    const m = addMonths(month, -offset);
+    rows.push(tx(`${m}-01`, 'Whole Foods Market', 20000 + (offset % 3) * 300), tx(`${m}-15`, 'Trader Joes', 15100 + (offset % 2) * 200),
+      tx(`${m}-09`, 'Chipotle', 6000 + (offset % 4) * 90, 'restaurants'), tx(`${m}-25`, 'Local Bistro', 9010 + (offset % 5) * 70, 'restaurants'));
+  }
+  return rows;
+}
+const run = (rows, options) => monthReport(rows, month, today, options);
+const kinds = report => report.findings.map(item => item.kind);
+const only = (report, kind) => report.findings.filter(item => item.kind === kind);
+
+test('a quiet month says so, with no findings', () => {
+  const report = run(steady());
+  assert.deepEqual(report.findings, []);
+  assert.equal(report.headline.direction, 'flat');
+  assert.equal(report.incomplete, false);
+});
+test('the comparison is the same Usual figure as Trends', () => {
+  const rows = [...steady(), tx('2026-11-12', 'Southwest', 38000, 'shopping')];
+  const report = run(rows), trends = trendsComparison(rows, month, today);
+  assert.equal(report.comparison.usual, true);
+  assert.equal(report.comparison.delta, trends.totalDelta);
+  assert.equal(report.comparison.reference, trends.reference);
+});
+test('one large purchase explains the month and is listed once', () => {
+  const report = run([...steady(), tx('2026-11-12', 'Southwest', 38000, 'shopping')]);
+  assert.deepEqual(kinds(report), ['oneTime']);
+  assert.equal(report.headline.direction, 'more');
+  assert.equal(report.headline.purchase.merchant, 'Southwest');
+  assert.equal(report.findings[0].cents, 38000);
+});
+test('a rise in a regular bill is not a one-time purchase', () => {
+  const rows = steady();
+  for (let i = -1; i < 12; i++) rows.push(tx(`${addMonths(month, -i)}-03`, 'Oak Apartments', i <= 0 ? 220000 : 200000, 'utilities'));
+  assert.equal(only(run(rows), 'oneTime').length, 0);
+});
+test('a refunded purchase is not reported', () => {
+  const rows = [...steady(), tx('2026-11-12', 'Southwest', 38000, 'shopping'), tx('2026-12-03', 'Southwest', 38000, 'shopping', { income: true })];
+  assert.deepEqual(kinds(run(rows)), []);
+});
+test('hidden-from-Trends, transfer and excluded rows are left out', () => {
+  for (const flag of ['trendExcluded', 'transfer', 'excluded', 'deleted']) {
+    assert.deepEqual(kinds(run([...steady(), tx('2026-11-12', 'Southwest', 38000, 'shopping', { [flag]: true })])), [], flag);
+  }
+});
+test('creeping up needs three months in a row, and stops once it is the new usual', () => {
+  const withRise = length => { const rows = steady(); for (let i = -1; i < length; i++) for (const day of ['06', '13', '20']) rows.push(tx(`${addMonths(month, -i)}-${day}`, 'Sweetgreen', 2510 + i * 40 + Number(day), 'restaurants')); return rows; };
+  assert.equal(only(run(withRise(2)), 'creeping').length, 0);
+  const found = only(run(withRise(3)), 'creeping');
+  assert.equal(found.length, 1);
+  assert.equal(found[0].months, 3);
+  assert.equal(found[0].categoryName, 'Restaurants');
+  assert.equal(only(run(withRise(5)), 'creeping')[0].months, 5);
+  assert.equal(only(run(withRise(6)), 'creeping').length, 0);
+});
+test('three unrelated one-time purchases are not creeping up', () => {
+  const rows = [...steady(), tx('2026-11-12', 'Southwest', 38000, 'restaurants'), tx('2026-10-12', 'Best Buy', 41000, 'restaurants'), tx('2026-09-12', 'Ikea', 36000, 'restaurants')];
+  assert.equal(only(run(rows), 'creeping').length, 0);
+});
+test('creeping up leaves one-time purchases out of its figure', () => {
+  const rows = steady();
+  for (let i = -1; i < 3; i++) for (const day of ['06', '13', '20']) rows.push(tx(`${addMonths(month, -i)}-${day}`, 'Sweetgreen', 2500, 'restaurants'));
+  const plain = only(run(rows), 'creeping')[0];
+  const [found] = only(run([...rows, tx('2026-11-12', 'Alinea', 38000, 'restaurants'), tx('2026-11-13', 'Nobu', 21000, 'restaurants')]), 'creeping');
+  assert.equal(plain.setAside, 0);
+  assert.equal(found.cents, plain.cents);
+  assert.equal(found.setAside, 59000);
+});
+test('a small possible double charge is never crowded out', () => {
+  const report = run([...steady(), tx('2026-11-12', 'Southwest', 38000, 'shopping'), tx('2026-11-13', 'Maple Dental', 32500, 'transport'),
+    tx('2026-11-14', 'Ikea', 30000, 'entertainment'), tx('2026-11-15', 'Delta', 29000, 'utilities'), tx('2026-11-10', 'Costco', 2400), tx('2026-11-10', 'Costco', 2400)]);
+  assert.equal(report.findings.length, 4);
+  assert.equal(only(report, 'duplicate').length, 1);
+});
+const monthly = (merchant, price, from = 11, to = -1, day = '05') => Array.from({ length: from - to + 1 }, (_, i) => { const offset = from - i; return tx(`${addMonths(month, -offset)}-${day}`, merchant, typeof price === 'function' ? price(offset) : price, 'subscriptions'); });
+test('subscription price change shows once with both prices', () => {
+  const report = run([...steady(), ...monthly('Netflix', offset => offset <= 0 ? 1799 : 1549)]);
+  assert.deepEqual(kinds(report), ['price']);
+  assert.equal(report.findings[0].before, 1549);
+  assert.equal(report.findings[0].cents, 1799);
+});
+test('last month\'s price change is not repeated this month', () => {
+  assert.deepEqual(kinds(run([...steady(), ...monthly('Netflix', offset => offset <= 1 ? 1799 : 1549)])), []);
+});
+test('new and stopped subscriptions', () => {
+  const started = run([...steady(), ...monthly('Netflix', 1549, 1)]);
+  assert.deepEqual(kinds(started), ['newSubscription']);
+  assert.equal(started.findings[0].since, '2026-10-05');
+  // Records that only start in October can't show that it is new.
+  assert.deepEqual(kinds(run([...steady(2), ...monthly('Netflix', 1549, 1)])), []);
+  const gone = [...steady(), ...monthly('Netflix', 1549, 11, 1)];
+  assert.deepEqual(kinds(run(gone)), ['stopped']);
+  assert.equal(run(gone).findings[0].last, '2026-10-05');
+  // It charged again in December, or some records are missing: not a stop.
+  assert.deepEqual(kinds(run([...gone, tx('2026-12-05', 'Netflix', 1549, 'subscriptions')])), []);
+  assert.deepEqual(kinds(run(gone, { incomplete: true })), []);
+});
+test('a subscription the household dismissed stays quiet', () => {
+  assert.deepEqual(kinds(run([...steady(), ...monthly('Netflix', offset => offset <= 0 ? 1799 : 1549)], { plans: { dismissed: ['netflix'], manual: [] } })), []);
+});
+test('possible duplicates: same store and amount within a day', () => {
+  const pair = (a, b, extra = []) => run([...steady(), tx('2026-07-02', 'Target', 3000, 'shopping'), tx(a, 'Target', 6400, 'shopping'), tx(b, 'Target', 6400, 'shopping'), ...extra]);
+  assert.equal(only(pair('2026-11-10', '2026-11-11'), 'duplicate').length, 1);
+  assert.equal(pair('2026-11-10', '2026-11-11').findings.filter(item => item.kind !== 'duplicate').length, 0);
+  assert.equal(only(pair('2026-11-10', '2026-11-13'), 'duplicate').length, 0);
+  assert.equal(only(pair('2026-11-10', '2026-11-11', [tx('2026-11-20', 'Target', 6400, 'shopping', { income: true })]), 'duplicate').length, 0);
+  // Two of the same is normal at this store.
+  assert.equal(only(pair('2026-11-10', '2026-11-11', [tx('2026-08-10', 'Target', 2500, 'shopping'), tx('2026-08-10', 'Target', 2500, 'shopping')]), 'duplicate').length, 0);
+});
+test('first-time merchants need the amount and six months of history', () => {
+  const small = tx('2026-11-12', 'Maple Dental', 12500, 'shopping');
+  const usual = count => { const rows = steady(count); for (let i = -1; i < count; i++) rows.push(tx(`${addMonths(month, -i)}-08`, 'Amazon', i ? 60000 : 47000, 'shopping')); return rows; };
+  assert.deepEqual(kinds(run([...usual(12), small])), ['firstTime']);
+  assert.deepEqual(kinds(run([...usual(5), small])), []);
+  assert.deepEqual(kinds(run([...usual(12), { ...small, cents: 9900 }])), []);
+});
+test('short history compares with last month, and none compares with nothing', () => {
+  const short = run(steady(3));
+  assert.equal(short.comparison.usual, false);
+  assert.equal(short.comparison.prior, '2026-10');
+  assert.equal(run(steady(4)).comparison.usual, true);
+  assert.equal(run(steady(1)).comparison, null);
+  assert.equal(run(steady(1)).headline.direction, 'none');
+});
+test('missing records are flagged, never called quiet', () => {
+  assert.equal(run(steady(), { incomplete: true }).incomplete, true);
+  assert.equal(run(steady().filter(row => row.date <= '2026-11-15')).incomplete, true);
+  assert.equal(run(steady().filter(row => row.date < '2026-11-01')).empty, true);
+});
+test('four findings at most, largest first, and no charge twice', () => {
+  const report = run([...steady(), ...monthly('Netflix', offset => offset <= 0 ? 1799 : 1549), ...monthly('Spotify', 1199, 1, -1, '07'),
+    tx('2026-11-12', 'Southwest', 38000, 'shopping'), tx('2026-11-13', 'Maple Dental', 12500, 'transport'), tx('2026-11-14', 'Ikea', 30000, 'entertainment'),
+    tx('2026-11-10', 'Costco', 6400), tx('2026-11-10', 'Costco', 6400)]);
+  assert.equal(report.findings.length, LIMITS.findings);
+  const impacts = report.findings.map(item => item.impact);
+  assert.deepEqual(impacts, [...impacts].sort((a, b) => b - a));
+  const ids = report.findings.filter(item => item.kind !== 'creeping').flatMap(item => item.ids);
+  assert.equal(new Set(ids).size, ids.length);
+});
+test('December rows never change what November says about its own charges', () => {
+  const rows = [...steady(), tx('2026-11-12', 'Southwest', 38000, 'shopping')];
+  assert.deepEqual(run([...rows, tx('2026-12-12', 'Southwest', 90000, 'shopping')]).findings, run(rows).findings);
+});
+test('reports cover finished months, and Home offers one from the 4th to the 14th', () => {
+  assert.equal(reportMonth('2026-12', today), '2026-11');
+  assert.equal(reportMonth('2026-08', today), '2026-08');
+  assert.equal(reportCardMonth(new Date(2027, 0, 3)), null);
+  assert.equal(reportCardMonth(new Date(2027, 0, 4)), '2026-12');
+  assert.equal(reportCardMonth(new Date(2027, 0, 14)), '2026-12');
+  assert.equal(reportCardMonth(new Date(2027, 0, 15)), null);
+});

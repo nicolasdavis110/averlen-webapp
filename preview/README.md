@@ -13,7 +13,7 @@ blocks outgoing API connections; this preview cannot sign in or access live data
 Implemented: sign-in design and sample-session entry; responsive navigation;
 monthly spending, income and net; cumulative spending chart; category drilldowns;
 transaction search, filters and sample categorization; same-day category change
-comparisons and monthly reports; net worth history with 1M/3M/6M controls; manual
+comparisons and a short report on what stood out each month (`report.js`); net worth history with 1M/3M/6M controls; manual
 asset/liability add/edit/remove; a uniform ownership display share; retirement
 and debt payoff illustrations; saved-data export; account management and a
 sample-only deletion walkthrough; light/dark appearance and accessible dialogs.
