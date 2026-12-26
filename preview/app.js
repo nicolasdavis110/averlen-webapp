@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=d76d3dd6e9';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=d76d3dd6e9';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=d76d3dd6e9';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=d76d3dd6e9';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=d76d3dd6e9';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=d76d3dd6e9';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=d76d3dd6e9';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=e56a0af6b4';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=e56a0af6b4';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=e56a0af6b4';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=e56a0af6b4';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=e56a0af6b4';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=e56a0af6b4';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=e56a0af6b4';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=d76d3dd6e9';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=e56a0af6b4';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -1350,7 +1350,7 @@ function retirementDialogBody(model) {
   const line = result.points.map((point, i) => `${x(i).toFixed(1)},${y(point.balance).toFixed(1)}`).join(' ');
   const chart = `<svg class="chart projection-chart" viewBox="0 0 600 180" preserveAspectRatio="none" role="img" aria-label="Projected savings from ${dollars(result.points[0].balance)} at age ${result.points[0].age} to ${dollars(result.projectedBalance)} at age ${result.laterRetirementAge}; goal ${dollars(result.requiredNestEgg)}"><line class="goal-line" x1="0" x2="600" y1="${y(result.requiredNestEgg)}" y2="${y(result.requiredNestEgg)}"/><polygon class="history-area" points="0,180 ${line} 600,180"/><polyline class="history-line" points="${line}"/></svg><div class="chart-axis"><span>Age ${result.points[0].age}</span><span>Goal ${compactDollars(result.requiredNestEgg)}</span><span>Age ${result.laterRetirementAge}</span></div>`;
   const row = (label, value, sign = '') => value > 0.5 ? `<div class="definition"><span>${label}</span><strong>${sign}${dollars(value)}</strong></div>` : '';
-  return `<div class="retirement-status status-${result.status}"><span class="plan-icon status-${result.status}">${icon(statusIcon[result.status])}</span><div><small>${statusLabel[result.status]}</small><strong>${planningHeadline(result)}</strong>${result.firstUnfundedAge!=null?'<p>Savings cannot cover an education or healthcare payment when due.</p>':''}</div></div><div class="stats"><div><div class="stat-label">Projected at ${result.laterRetirementAge}</div><div class="stat-value">${compactDollars(result.projectedBalance)}</div></div><div><div class="stat-label">Your goal</div><div class="stat-value">${compactDollars(result.requiredNestEgg)}</div></div></div>${chart}<h3 class="dialog-subhead">How it adds up</h3>${row('Today’s savings grow to', b.currentBalance)}${row('Contributions add', b.contributions)}<p>Gross savings before education and healthcare costs. These costs are included in the goal.</p>${row('Spending before benefits', b.spending+b.socialSecurity)}${row('Social Security reduction', b.socialSecurity, '−')}${row('Education costs', b.education)}${row('Healthcare before Medicare', b.healthcare)}${row('Total required at retirement',result.requiredNestEgg)}<h3 class="dialog-subhead">Your plan</h3><div class="definition"><span>Retirement savings today</span><strong>${dollars(model.balance)}</strong></div><div class="definition"><span>Age · retire at</span><strong>${plan.currentAge} · ${plan.targetRetirementAge}${plan.includesPartner && plan.spouseCurrentAge != null ? ` (partner ${plan.spouseCurrentAge} · ${plan.spouseTargetRetirementAge})` : ''}</strong></div><div class="definition"><span>Salary · contribution</span><strong>${dollars(plan.annualSalary)} · ${plan.contributionPercent}%</strong></div><div class="definition"><span>Yearly spending in retirement</span><strong>${dollars(plan.targetAnnualSpending)}</strong></div>`;
+  return `<div class="retirement-status status-${result.status}"><span class="plan-icon status-${result.status}">${icon(statusIcon[result.status])}</span><div><small>${statusLabel[result.status]}</small><strong>${planningHeadline(result)}</strong>${result.firstUnfundedAge!=null?'<p>Savings cannot cover an education or healthcare payment when due.</p>':''}</div></div><div class="stats"><div><div class="stat-label">Projected at ${result.laterRetirementAge}</div><div class="stat-value">${compactDollars(result.projectedBalance)}</div></div><div><div class="stat-label">Your goal</div><div class="stat-value">${compactDollars(result.requiredNestEgg)}</div></div></div>${chart}<h3 class="dialog-subhead">How it adds up</h3>${row('Today’s savings grow to', b.currentBalance)}${row('Contributions add', b.contributions)}<p>Gross savings before education and healthcare costs. These costs are included in the goal.</p>${row('Spending before benefits', b.spending+b.socialSecurity+b.pension)}${row('Social Security reduction', b.socialSecurity, '−')}${row('Pension reduction', b.pension, '−')}${row('Education costs', b.education)}${row('Healthcare before Medicare', b.healthcare)}${row('Total required at retirement',result.requiredNestEgg)}<h3 class="dialog-subhead">Your plan</h3><div class="definition"><span>Retirement savings today</span><strong>${dollars(model.balance)}</strong></div><div class="definition"><span>Age · retire at</span><strong>${plan.currentAge} · ${plan.targetRetirementAge}${plan.includesPartner && plan.spouseCurrentAge != null ? ` (partner ${plan.spouseCurrentAge} · ${plan.spouseTargetRetirementAge})` : ''}</strong></div><div class="definition"><span>Salary · contribution</span><strong>${dollars(plan.annualSalary)} · ${plan.contributionPercent}%</strong></div><div class="definition"><span>Yearly spending in retirement</span><strong>${dollars(plan.targetAnnualSpending)}</strong></div>${plan.pension?.amount > 0 ? `<div class="definition"><span>${plan.includesPartner ? 'Household pension' : 'Pension'}</span><strong>${dollars(plan.pension.amount)}/year from ${plan.includesPartner ? 'your ' : ''}age ${plan.pension.startAge}, ${plan.pension.indexed ? 'rising with inflation' : 'fixed, losing 2% of its buying power a year'}</strong></div>` : ''}`;
 }
 // Retirement income uses an independent household preference. Keep sample
 // drafts in memory and clear them with the rest of the dashboard.
@@ -1414,6 +1414,11 @@ function initialIncome(accounts, average) {
     if (raw.spouseSocialSecurity?.custom) {
       p.partnerBenefit = Math.round(old.spouseSocialSecurity.amount/12*100)/100;
       p.partnerStart = old.spouseSocialSecurity.startAge;
+    }
+    if (old.pension?.amount > 0) {
+      p.pension = Math.round(old.pension.amount/12*100)/100;
+      p.pensionStart = old.pension.startAge;
+      p.indexed = old.pension.indexed;
     }
   }
   p.spending = average ?? Math.round((old?.targetAnnualSpending || 0)/12*100)/100;
@@ -1584,7 +1589,7 @@ function editIncome() {
   p.priceMonth=now; p.reviewedMonth=now; p.version=2;
   if(!p.benefit && (p.start<62 || p.start>70))p.start=67;
   if(!p.partnerBenefit && (p.partnerStart<62 || p.partnerStart>70))p.partnerStart=67;
-  const imported=!source && (p.benefit>0 || (p.partner && p.partnerBenefit>0));
+  const imported=!source && (p.benefit>0 || (p.partner && p.partnerBenefit>0) || p.pension>0);
   let confirmed=false, netConfirmed=false;
   const steps = ['Your household','Your savings','Monthly income','Monthly spending','Future costs','Review assumptions'];
   const money = (key,label,min=0,max=1e9,step='any') => `<div class="form-field"><label for="ri-${key}">${esc(label)}</label>
@@ -1609,8 +1614,8 @@ function editIncome() {
     case 2: return `<p>Enter take-home amounts excluding withdrawals. Income keeps pace with inflation except a fixed pension. Enter a fixed pension at its nominal amount. Check imported annual estimates divided by 12 for tax and other deductions. Enter other benefit types under other income.</p>
       <div class="form-grid">${money('benefit','Social Security')}${money('start','Retirement claim age',62,70,1)}${ageAt(p,now)>=62?'<button type="button" id="ri-now" class="text-button ri-claim">Receiving now</button>':''}
       ${p.partner?money('partnerBenefit','Partner Social Security')+money('partnerStart','Partner claim age',62,70,1)+(p.partnerAge+Math.floor((now-p.month)/12)>=62?'<button type="button" id="ri-pnow" class="text-button ri-claim">Partner receiving now</button>':''):''}
-      ${imported?`<label class="ri-toggle"><input type="checkbox" id="ri-net" ${netConfirmed?'checked':''} required> I checked the imported benefits after deductions</label>`:''}
       ${money('pension','Household pension')}${age('pensionStart','Pension starts at age')}</div>${check('indexed','Pension keeps up with inflation')}
+      ${imported?`<label class="ri-toggle"><input type="checkbox" id="ri-net" ${netConfirmed?'checked':''} required> I checked the imported amounts after deductions</label>`:''}
       <div class="form-grid">${money('rent','Net rental income')}${money('other','Other ongoing income')}${money('work','Work income')}${age('workEnd','Work ends at age')}</div>`;
     case 3: return `${average?`<button class="text-button" type="button" id="ri-average">Use recorded average · ${planMoney(average)}</button><p>Last six full months excluding investments and transfers. Check for missing or unusual charges.</p>`:''}
       <div class="form-grid">${money('spending','Total monthly spending')}${money('essential','Of that, essentials')}</div>

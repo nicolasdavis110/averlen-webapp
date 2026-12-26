@@ -19,6 +19,18 @@ test('retirement projection matches the iPhone app', () => {
     close(result.breakdown.socialSecurity, c.ss, `${i} ss`); close(result.breakdown.healthcare, c.health, `${i} health`); close(result.breakdown.education, c.edu, `${i} edu`);
   }
 });
+test('pension math matches the iPhone app', () => {
+  // Recorded by ios-safety-tests/retirement-pension.py with PENSION_FIXTURES set.
+  assert.ok(golden.pensions.length > 30);
+  for (const [i, c] of golden.pensions.entries()) {
+    const raw = { disclaimerAcknowledgedAt: c.plan.updatedAt, ...c.plan }, result = retirementProjection(parseRetirementPlan(raw), 0);
+    close(result.requiredNestEgg, c.required, i+' required'); close(result.breakdown.pension, c.pension, i+' pension');
+    close(result.breakdown.socialSecurity, c.ss, i+' ss'); assert.equal(result.status, c.status);
+  }
+  const raw = { disclaimerAcknowledgedAt: 1, ...golden.pensions[0].plan };
+  assert.equal(parseRetirementPlan({ ...raw, pension: undefined }).pension, null);
+  for (const patch of [{ annualAmount: -1 }, { startAge: 5 }, { indexed: 'yes' }]) assert.equal(parseRetirementPlan({ ...raw, pension: { ...raw.pension, ...patch } }), null);
+});
 test('demo retirement plan is on track like the app demo', () => {
   assert.equal(retirementProjection(demoRetirementPlan(), RETIREMENT.demoBalance).status, 'onTrack');
 });
