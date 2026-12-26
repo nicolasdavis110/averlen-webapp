@@ -1,13 +1,13 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=591e4714a9';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=591e4714a9';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=591e4714a9';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=591e4714a9';
-import { monthReport, reportMonth, reportCardMonth } from './report.js?v=591e4714a9';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=591e4714a9';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=591e4714a9';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=591e4714a9';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=fd0c21d8ad';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=fd0c21d8ad';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=fd0c21d8ad';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=fd0c21d8ad';
+import { monthReport, reportMonth, reportCardMonth } from './report.js?v=fd0c21d8ad';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=fd0c21d8ad';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=fd0c21d8ad';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=fd0c21d8ad';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=591e4714a9';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=fd0c21d8ad';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
