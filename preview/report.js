@@ -1,9 +1,9 @@
 // Monthly report: what stood out in one finished month. Fixed rules only; it
 // says what Trends and Home don't, and says so plainly when nothing did.
 // Money is in cents. Every threshold lives in LIMITS so it can be tuned.
-import { categories, addMonths, forMonth, totals, categoryTotals, flowOf, trendsComparison, localDateKey } from './model.js?v=834c8483e8';
-import { generate as moneyAhead, moneyAheadInputs, webTransactions, dayNumber, normalizeMerchant, brandKey } from './money-ahead.js?v=834c8483e8';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=834c8483e8';
+import { categories, addMonths, forMonth, totals, categoryTotals, flowOf, trendsComparison, wellRecorded, localDateKey } from './model.js?v=08958c1e5c';
+import { generate as moneyAhead, moneyAheadInputs, webTransactions, dayNumber, normalizeMerchant, brandKey } from './money-ahead.js?v=08958c1e5c';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=08958c1e5c';
 
 export const LIMITS = {
   findings: 4, perKind: 2,
@@ -48,14 +48,7 @@ export function monthReport(allRows, month, today = new Date(), { plans = {}, in
   if (!inMonth.length) return { month, spent, comparison: null, headline: null, findings: [], incomplete: unsure, empty: true };
 
   // The same "Usual" as Trends, or last month until there is enough history.
-  // A month with less than half this one's active days is probably only partly
-  // recorded, so it can't say what is usual, unless most of a longer history is
-  // like that: then the household is.
-  const activeDays = list => new Set(list.map(row => row.date)).size, days = activeDays(inMonth);
-  const options = { limit: Infinity, baseline: history => {
-    const full = history.filter(entry => activeDays(entry.rows) * 2 >= days);
-    return history.length < LIMITS.usualMonths || full.length * 2 >= history.length ? full : history;
-  } };
+  const options = { limit: Infinity, baseline: wellRecorded(inMonth) };
   let compared = trendsComparison(rows, month, today, options);
   const usual = compared.available && compared.count >= LIMITS.usualMonths;
   if (!usual) compared = trendsComparison(rows, month, today, { ...options, previous: true });
@@ -217,7 +210,8 @@ export function monthReport(allRows, month, today = new Date(), { plans = {}, in
     for (const [brand, own] of byBrand) {
       if (!brand || own.some(row => row.date < `${month}-01`)) continue;
       const big = own.filter(row => row.date <= end && row.cents >= LIMITS.firstTimeCents && !isRefunded(row));
-      if (big.length) firstTime.push({ kind: 'firstTime', merchant: big[0].merchant, cents: sum(big), count: big.length, ids: big.map(row => row.id), impact: sum(big) });
+      // Home Depot and Home Chef are two stores, not one.
+      for (const [, same] of group(big, nameOf)) firstTime.push({ kind: 'firstTime', merchant: same[0].merchant, cents: sum(same), count: same.length, ids: same.map(row => row.id), impact: sum(same) });
     }
   }
 

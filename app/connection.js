@@ -1,7 +1,7 @@
-import { mergeLoanEdits } from '../preview/planning.js?v=834c8483e8';
-import { MAX_HISTORY } from '../preview/conversation.js?v=834c8483e8';
-import { createIdleGuard } from './idle.js?v=834c8483e8';
-import { normalizeSnapshot, normalizeBankAccounts, accountsTurnedOff, canSwitchAccounts, applyConfirmedChanges } from './data.js?v=834c8483e8';
+import { mergeLoanEdits } from '../preview/planning.js?v=08958c1e5c';
+import { MAX_HISTORY } from '../preview/conversation.js?v=08958c1e5c';
+import { createIdleGuard } from './idle.js?v=08958c1e5c';
+import { normalizeSnapshot, normalizeBankAccounts, accountsTurnedOff, canSwitchAccounts, applyConfirmedChanges } from './data.js?v=08958c1e5c';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text

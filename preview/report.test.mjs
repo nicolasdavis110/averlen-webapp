@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { monthReport, reportMonth, reportCardMonth, LIMITS } from './report.js';
-import { trendsComparison, addMonths } from './model.js';
+import { trendsComparison, wellRecorded, forMonth, addMonths } from './model.js';
 import { readFileSync } from 'node:fs';
 
 const today = new Date(2026, 11, 26, 12), month = '2026-11';
@@ -33,6 +33,23 @@ test('the comparison is the same Usual figure as Trends', () => {
   assert.equal(report.comparison.usual, true);
   assert.equal(report.comparison.delta, trends.totalDelta);
   assert.equal(report.comparison.reference, trends.reference);
+});
+test('two new stores sharing a first word are listed apart', () => {
+  const report = run([...steady(), tx('2026-11-10', 'The Home Depot #2207', 40000, 'shopping'), tx('2026-11-15', 'Home Chef', 30000, 'shopping')]);
+  assert.deepEqual(report.findings.map(item => [item.kind, item.merchant, item.cents]), [['oneTime', 'The Home Depot #2207', 40000], ['firstTime', 'Home Chef', 30000]]);
+});
+test('Trends leaves out the same partly recorded months as the report', () => {
+  const later = steady().filter(row => row.date >= '2026-05-01');
+  const partial = [tx('2026-04-20', 'Trader Joes', 9000), ...later];
+  const sparse = steady().filter(row => row.date.slice(0, 7) !== '2026-08' || row.date.endsWith('-01'));
+  for (const rows of [partial, sparse]) {
+    const report = run(rows), trends = trendsComparison(rows, month, today, { baseline: wellRecorded(forMonth(rows, month)) });
+    assert.equal(report.comparison.usual, true);
+    assert.equal(report.comparison.reference, trends.reference);
+    assert.equal(report.comparison.delta, trends.totalDelta);
+  }
+  assert.equal(trendsComparison(partial, month, today).count, 6, 'April began on the 20th');
+  assert.equal(run(sparse).comparison.reference, run(steady().filter(row => row.date.slice(0, 7) !== '2026-08')).comparison.reference);
 });
 test('one large purchase explains the month and is listed once', () => {
   const report = run([...steady(), tx('2026-11-12', 'Southwest', 38000, 'shopping')]);
