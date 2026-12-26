@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=860758f542';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=860758f542';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=860758f542';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=860758f542';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=860758f542';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=860758f542';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=860758f542';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=e11990d01a';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=e11990d01a';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=e11990d01a';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=e11990d01a';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=e11990d01a';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=e11990d01a';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=e11990d01a';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=860758f542';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=e11990d01a';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -1242,22 +1242,22 @@ function retirementModel() {
   if (!live) return { plan: state.retirement, balance: state.retirementBalance, result: retirementProjection(state.retirement, state.retirementBalance) };
   const {plan,issue}=currentPlanning(live.plans.retirement,planMonth(today));
   if (!plan) return { plan: null, unreadable: live.plans.retirement != null };
-  const {total:balance,incomplete}=retirementBalances(plan,{bankAccounts:live.bankAccounts,manualAccounts:wealthAccounts});
+  const {total:balance,incomplete}=retirementBalances(plan,{bankAccounts:live.bankAccounts,manualAccounts:wealthAccounts,accountsOff:live.accountsOff});
   if (issue || incomplete || !live.billing.hasAccess || live.banksUnavailable)
     return {plan,issue:issue || 'Check for missing, duplicate or unavailable USD balances before using this projection.'};
   return { plan, balance, result: retirementProjection(plan, balance) };
 }
 function debtLoans() {
   const live=state.liveData;
-  return live ? resolveLoans(parseLoans(live.plans.loans),live.bankAccounts,live.bankReadAt ? new Date(live.bankReadAt) : null) : state.loans;
+  return live ? resolveLoans(parseLoans(live.plans.loans),live.bankAccounts,live.bankReadAt ? new Date(live.bankReadAt) : null,live.accountsOff) : state.loans;
 }
-function invalidLoans(loans) {
+function invalidLoans() {
   const raw=state.liveData?.plans.loans;
-  return raw!=null && (!Array.isArray(raw) || raw.length!==loans.length);
+  return raw!=null && (!Array.isArray(raw) || raw.length!==parseLoans(raw).length);
 }
 function trackedPortfolio(loans) {
   const portfolio=debtPortfolio(loans,today);
-  if (invalidLoans(loans)) portfolio.incomplete=true;
+  if (invalidLoans()) portfolio.incomplete=true;
   return portfolio;
 }
 const gapHeadline = gap => gap > 0 ? `${compactDollars(Math.abs(gap))} ahead of goal` : gap < 0 ? `${compactDollars(Math.abs(gap))} behind goal` : 'Right on goal';
@@ -1275,7 +1275,7 @@ function planningCards() {
   const retirementCard = retirement.result
     ? `<button class="plan-card" data-action="retirement"><span class="plan-icon status-${retirement.result.status}">${icon(statusIcon[retirement.result.status])}</span><span><small class="plan-kicker">Retirement · <b class="status-${retirement.result.status}">${statusLabel[retirement.result.status]}</b></small><strong>${planningHeadline(retirement.result)}</strong><small>Projected ${compactDollars(retirement.result.projectedBalance)} ${retirement.plan.includesPartner ? 'when you turn' : 'at age'} ${retirement.result.laterRetirementAge}</small></span>${chevron}</button>`
     : `<button class="plan-card" data-action="retirement"><span class="plan-icon">${icon('trends')}</span><span><strong>${retirement.issue || retirement.unreadable ? 'Review retirement plan':'Plan your retirement'}</strong><small>${retirement.issue || (retirement.unreadable ? 'Open Retirement in the iPhone or iPad app to review your saved plan.' : 'Answer a short survey in the iPhone or iPad app to see if you’re on track.')}</small></span>${chevron}</button>`;
-  const portfolio = loans.length || invalidLoans(loans) ? trackedPortfolio(loans) : null;
+  const portfolio = loans.length || invalidLoans() ? trackedPortfolio(loans) : null;
   const debtCard = portfolio
     ? `<button class="plan-card" data-action="debt"><span class="plan-icon">${icon('down')}</span><span><small class="plan-kicker">Debt Payoff · ${portfolio.loanCount === 1 ? '1 loan' : `${portfolio.loanCount} loans`}</small><strong>${portfolio.incomplete ? "Check balances" : compactDollars(portfolio.totalBalance)+" owed"}</strong><small>${debtSubline(portfolio)}</small></span>${chevron}</button>`
     : `<button class="plan-card" data-action="debt"><span class="plan-icon">${icon('down')}</span><span><strong>Simulate your debt payoff</strong><small>Add a loan to see interest paid and how to pay it off faster.</small></span>${chevron}</button>`;
@@ -1839,7 +1839,7 @@ function editLoan(live,index,l) {
 
 function showDebt() {
   const live=state.liveData, loans=debtLoans(), portfolio=trackedPortfolio(loans);
-  const malformed=invalidLoans(loans);
+  const malformed=invalidLoans();
   const editable=!malformed && (!live || (live.billing.hasAccess && !live.recordsUnavailable));
   const cards=loans.map((l,i)=>({l,i,b:loanResult(l,today)}));
   const closed=cards.filter(({b})=>!b.review && b.isPaidOff);
@@ -2354,7 +2354,7 @@ async function signInToBank(bank, button) {
 function confirmSwitchAccount(bank, account) {
   if (!bank || !account) return;
   const off = !account.off, name = `${account.name}${account.mask ? ` ••${account.mask}` : ''}`, done = off ? 'off' : 'on';
-  const details = off ? `<p class="subtle">Its balance will stop counting in your net worth and plans, and new transactions from it won’t come in. This applies to your whole household. Your other ${esc(bank.name)} accounts stay as they are.</p>
+  const details = off ? `<p class="subtle">Its balance will stop counting in your net worth and plans, and new transactions from it won’t come in. This applies to your whole household. Your other ${esc(bank.name)} accounts stay as they are. If it’s part of your retirement plan or debt payoff, it’s left out there too.</p>
     <fieldset class="account-choice"><legend>What about transactions already in Averlen?</legend>
     <label><input type="radio" name="past" value="remove" required><span><strong>Remove them</strong><small>They stop counting in spending and trends. Notes and category changes on them are lost, even if you turn the account on again.</small></span></label>
     <label><input type="radio" name="past" value="keep" required><span><strong>Keep them</strong><small>Past spending and trends stay the same.</small></span></label></fieldset>

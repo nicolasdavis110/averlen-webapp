@@ -72,6 +72,10 @@ test('reject malformed inputs and surface liquidity, balance and annual review i
     {socialSecurity:{custom:{startAge:55,annualAmount:1000}}}])assert.equal(parseRetirementPlan({...raw,...patch}),null);
   const a={id:'CaseX',type:'investment',balance:100000};
   assert.deepEqual(retirementBalances({...raw,accountOverrides:{casex:false}},{bankAccounts:[a,a]}),{total:100000,incomplete:true});
+  // One the person turned off is left out on purpose; any other missing one still counts as missing.
+  const picked=accountOverrides=>retirementBalances({...raw,accountOverrides},{bankAccounts:[a],accountsOff:[{id:'sav'}]});
+  assert.deepEqual(picked({sav:true}),{total:100000,incomplete:false});
+  assert.deepEqual(picked({sav:true,gone:true}),{total:100000,incomplete:true});
   const kid={id:'413B5AB3-DF19-4831-B462-8F6A3F2C9C9F',currentAge:18,educationCost:120000};
   const r=retirementProjection(parseRetirementPlan({...raw,currentAge:30,annualSalary:140000,contributionPercent:20,kids:[kid]}),0);
   assert.deepEqual([r.status,r.firstUnfundedAge,r.unfundedAmount],['offTrack',30,120000]);
