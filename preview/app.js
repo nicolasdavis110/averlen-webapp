@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=bd90e82868';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=bd90e82868';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=bd90e82868';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=bd90e82868';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=bd90e82868';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=bd90e82868';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=bd90e82868';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=d76d3dd6e9';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=d76d3dd6e9';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=d76d3dd6e9';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=d76d3dd6e9';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=d76d3dd6e9';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=d76d3dd6e9';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=d76d3dd6e9';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=bd90e82868';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=d76d3dd6e9';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -141,6 +141,13 @@ const sfIcons = { 'house.fill': 'home', 'creditcard.fill': 'card', 'cart.fill': 
 function catIcon(cat, logo = '') { return `<span class="category-icon" style="--category-color:${cat.color}">${icon(sfIcons[cat.icon] || cat.icon)}${logo ? `<img class="merchant-logo" src="${esc(logo)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}</span>`; }
 document.addEventListener('load', event => { if (event.target.classList?.contains('merchant-logo')) event.target.parentElement.classList.add('logo-loaded'); }, true);
 document.addEventListener('error', event => { if (event.target.classList?.contains('merchant-logo')) event.target.remove(); }, true);
+// The icon for a group of charges: the newest one's category, and the newest
+// logo among them, because Plaid sometimes sends a charge without one.
+function merchantIcon(ids) {
+  const wanted = new Set(ids);
+  const found = rows.filter(row => wanted.has(row.id)).sort((a, b) => b.date.localeCompare(a.date));
+  return catIcon(catFor(found[0]?.category), found.find(row => row.logo)?.logo);
+}
 function txRow(tx, detailed = false) {
   const cat = catFor(tx.category);
   return `<button class="tx-row" data-tx="${esc(tx.id)}" aria-label="${esc(tx.merchant)}, ${money(tx.cents)}, ${esc(cat.name)}, ${dateLabel(tx.date)}">${catIcon(cat, tx.logo)}<span><span class="merchant">${esc(tx.merchant)}</span><span class="tx-meta">${detailed ? `<span class="meta-category">${esc(cat.name)}</span>${tx.transfer ? '<span class="meta-note">Transfer, not in totals</span>' : tx.excluded ? '<span class="meta-note">Excluded from totals</span>' : ''}` : `${dateLabel(tx.date)} · ${esc(cat.name)}`}</span></span>${detailed ? `<span class="table-category">${esc(cat.name)}</span>` : ''}<span class="tx-amount ${tx.income ? 'positive' : ''}">${tx.income ? '+' : '−'}${detailed ? exactMoney(tx.cents) : money(tx.cents)}</span></button>`;
@@ -218,7 +225,7 @@ function comingUpCard() {
   const count = report.changes.length;
   return `<button class="card home-coming-up" data-action="coming-up" aria-label="Coming up. Opens estimated bills, income, and recent changes">
     <span class="coming-up-heading"><span><strong>Coming up</strong><small>From today · Next 30 days</small></span><span class="chevron" aria-hidden="true">›</span></span>
-    ${first ? `<span class="coming-up-next">Next estimated ${first.isIncome ? "income" : "bill"} · ${esc(first.merchant)} · ${dayDate(first.date)} · ≈ ${dollars(first.amount)}</span>${comingUpTotals(report.events)}` : '<span class="subtle coming-up-empty">Your next bills and income will appear as regular patterns emerge.</span>'}
+    ${first ? `<span class="coming-up-next">${merchantIcon(first.transactionIDs)}<span>Next estimated ${first.isIncome ? "income" : "bill"} · ${esc(first.merchant)} · ${dayDate(first.date)} · ≈ ${dollars(first.amount)}</span></span>${comingUpTotals(report.events)}` : '<span class="subtle coming-up-empty">Your next bills and income will appear as regular patterns emerge.</span>'}
     ${count ? `<span class="coming-up-review">${icon('search')}${count === 1 ? '1 change to review' : `${count} changes to review`}</span>` : ''}
   </button>`;
 }
@@ -245,9 +252,9 @@ function showComingUp(tab = state.comingUpTab || 'upcoming') {
   let body;
   if (tab === 'upcoming') {
     const days = [...new Set(report.events.map(event => event.date))];
-    body = `<div class="coming-up-summary">${comingUpTotals(report.events)}<p class="note">Based on recorded patterns, not confirmed bills or deposits. Dates and amounts may vary. These totals don’t include everyday spending.</p></div>${days.length ? days.map(day => `<div class="coming-up-day"><h3 class="day-header">${new Date(`${dayKey(day)}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</h3>${report.events.filter(event => event.date === day).map(event => `<button class="coming-up-row" data-coming-up-history="${esc(event.id)}"><span class="coming-up-arrow ${event.isIncome ? 'in' : 'out'}">${icon(event.isIncome ? 'arrowIn' : 'arrowOut')}</span><span><span class="merchant">${esc(event.merchant)}</span><small>${event.isIncome ? 'Estimated income' : event.isAnnual ? 'Estimated annual renewal' : 'Estimated bill'}</small></span><strong>${dollars(event.amount)}</strong></button>`).join('')}</div>`).join('') : `<div class="coming-up-empty-card"><strong>No clear patterns coming up</strong><p class="note">Regular bills usually need three recorded payments, and new pay needs two. An empty timeline doesn’t mean nothing is due.</p></div>`}`;
+    body = `<div class="coming-up-summary">${comingUpTotals(report.events)}<p class="note">Based on recorded patterns, not confirmed bills or deposits. Dates and amounts may vary. These totals don’t include everyday spending.</p></div>${days.length ? days.map(day => `<div class="coming-up-day"><h3 class="day-header">${new Date(`${dayKey(day)}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</h3>${report.events.filter(event => event.date === day).map(event => `<button class="coming-up-row" data-coming-up-history="${esc(event.id)}">${merchantIcon(event.transactionIDs)}<span><span class="merchant">${esc(event.merchant)}</span><small>${event.isIncome ? 'Estimated income' : event.isAnnual ? 'Estimated annual renewal' : 'Estimated bill'}</small></span><strong class="${event.isIncome ? 'positive' : ''}">${event.isIncome ? '+' : ''}${dollars(event.amount)}</strong></button>`).join('')}</div>`).join('') : `<div class="coming-up-empty-card"><strong>No clear patterns coming up</strong><p class="note">Regular bills usually need three recorded payments, and new pay needs two. An empty timeline doesn’t mean nothing is due.</p></div>`}`;
   } else {
-    body = `<p class="subtle">Recent price and pay changes, charges that stopped, possible duplicates, and annual renewals in the next 30 days. Select any finding to see its recorded transactions.</p>${report.changes.length ? report.changes.map(change => `<div class="coming-up-change"><button class="coming-up-change-open" data-coming-up-history="${esc(change.id)}"><span class="coming-up-change-title">${esc(changeTitle(change))}</span><strong>${esc(change.merchant)}</strong><small>${esc(changeDetail(change))}</small></button>${live ? `<button class="text-button muted-button" data-coming-up-dismiss="${esc(change.id)}" aria-label="Dismiss finding for ${esc(change.merchant)}">Dismiss this finding</button>` : ''}</div>`).join('') : `<div class="coming-up-empty-card"><strong>Nothing new to review</strong><p class="note">We’ll surface a finding when there’s a clear recurring pattern to compare.</p></div>`}${report.hasHidden && live ? '<button class="text-button" data-coming-up-restore>Restore dismissed findings</button><p class="note">Dismissals last until you reload this page or sign out.</p>' : ''}`;
+    body = `<p class="subtle">Recent price and pay changes, charges that stopped, possible duplicates, and annual renewals in the next 30 days. Select any finding to see its recorded transactions.</p>${report.changes.length ? report.changes.map(change => `<div class="coming-up-change"><button class="coming-up-change-open" data-coming-up-history="${esc(change.id)}">${merchantIcon(change.transactionIDs)}<span><span class="coming-up-change-title">${esc(changeTitle(change))}</span><strong>${esc(change.merchant)}</strong><small>${esc(changeDetail(change))}</small></span></button>${live ? `<button class="text-button muted-button" data-coming-up-dismiss="${esc(change.id)}" aria-label="Dismiss finding for ${esc(change.merchant)}">Dismiss this finding</button>` : ''}</div>`).join('') : `<div class="coming-up-empty-card"><strong>Nothing new to review</strong><p class="note">We’ll surface a finding when there’s a clear recurring pattern to compare.</p></div>`}${report.hasHidden && live ? '<button class="text-button" data-coming-up-restore>Restore dismissed findings</button><p class="note">Dismissals last until you reload this page or sign out.</p>' : ''}`;
   }
   openDialog('Coming up', `${tabs}<div class="coming-up-body">${body}</div>`);
 }
@@ -311,7 +318,7 @@ function subscriptionsCard() {
     <span class="subscriptions-side"><strong>${planMoney(total)}/mo ›</strong></span>
     <span class="subscriptions-notes">${review ? `<b>${review} to review · outside the total</b>` : ''}
     ${changes.slice(0,2).map(line => `<span>${esc(line)}</span>`).join('')}
-    ${next ? `<span class="plan-next">Expected ${planDate(next.nextAt)} · ${esc(next.merchantName)} · ${planMoney(next.amount)}</span>` : ''}</span>
+    ${next ? `<span class="plan-next">${merchantIcon(next.ids)}<span>Expected ${planDate(next.nextAt)} · ${esc(next.merchantName)} · ${planMoney(next.amount)}</span></span>` : ''}</span>
   </button>`;
 }
 function canEditPlan() {
@@ -454,7 +461,7 @@ function showSubscriptions() {
   const { items, active, total, changes } = subscriptionReport();
   function section(title, plans) {
     if (!plans.length) return '';
-    return `<h3>${title}</h3>${plans.map(p => `<div class="plan-row">
+    return `<h3>${title}</h3>${plans.map(p => `<div class="plan-row">${merchantIcon(p.ids)}
       <div><strong>${esc(p.merchantName)}</strong><strong>${planMoney(p.amount)}</strong></div>
       <small>${p.cycle.label} · ${planMoney(monthlyEquivalent(p))}/mo · ${p.reason}</small>
       <small>Last ${planDate(p.lastAt)} · Expected ${planDate(p.nextAt)}</small>
@@ -2768,10 +2775,10 @@ document.addEventListener('click', event => {
     else location.hash = 'activity';
   }
   const txButton = event.target.closest('[data-tx]');
-  if (txButton && state.liveData) { const tx = rows.find(row => row.id === txButton.dataset.tx); openDialog(tx.merchant, `<p class="subtle">${fullDate(tx.date)} · ${esc(catFor(tx.category).name)}</p><div class="dialog-value">${tx.income ? '+' : '−'}${exactMoney(tx.cents)}</div><p class="note">${esc(tx.note || '')}</p><p class="note">This saved transaction is read-only on the website. Edit it in the iPhone or iPad app.</p>${trackButton(tx)}`); return; }
+  if (txButton && state.liveData) { const tx = rows.find(row => row.id === txButton.dataset.tx); openDialog(tx.merchant, `<div class="dialog-merchant">${catIcon(catFor(tx.category), tx.logo)}<p class="subtle">${fullDate(tx.date)} · ${esc(catFor(tx.category).name)}</p></div><div class="dialog-value">${tx.income ? '+' : '−'}${exactMoney(tx.cents)}</div><p class="note">${esc(tx.note || '')}</p><p class="note">This saved transaction is read-only on the website. Edit it in the iPhone or iPad app.</p>${trackButton(tx)}`); return; }
   if (txButton) {
     const tx = rows.find(row => row.id === txButton.dataset.tx);
-    openDialog(tx.merchant, `<p class="subtle">${fullDate(tx.date)} · Sample transaction</p><div class="dialog-value ${tx.income ? 'positive' : ''}">${tx.income ? '+' : '−'}${exactMoney(tx.cents)}</div><label for="edit-category" class="dialog-label">Category</label><select id="edit-category">${categories.filter(cat => (cat.id === 'income') === tx.income).map(cat => `<option value="${esc(cat.id)}" ${cat.id === tx.category ? 'selected' : ''}>${esc(cat.name)}</option>`).join('')}</select><p class="note">Try a different category. This changes sample data in this browser only and resets on reload.</p><div class="button-row"><button class="button primary" id="save-category">Save sample category</button>${trackButton(tx)}</div>`);
+    openDialog(tx.merchant, `<div class="dialog-merchant">${catIcon(catFor(tx.category), tx.logo)}<p class="subtle">${fullDate(tx.date)} · Sample transaction</p></div><div class="dialog-value ${tx.income ? 'positive' : ''}">${tx.income ? '+' : '−'}${exactMoney(tx.cents)}</div><label for="edit-category" class="dialog-label">Category</label><select id="edit-category">${categories.filter(cat => (cat.id === 'income') === tx.income).map(cat => `<option value="${esc(cat.id)}" ${cat.id === tx.category ? 'selected' : ''}>${esc(cat.name)}</option>`).join('')}</select><p class="note">Try a different category. This changes sample data in this browser only and resets on reload.</p><div class="button-row"><button class="button primary" id="save-category">Save sample category</button>${trackButton(tx)}</div>`);
     document.querySelector('#save-category').addEventListener('click', () => { tx.category = document.querySelector('#edit-category').value; dialog.close(); render(); announce('Sample category updated.'); });
   }
   const accountButton = event.target.closest('[data-account]');
