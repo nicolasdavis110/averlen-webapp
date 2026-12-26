@@ -1,9 +1,9 @@
-import { configuration } from './config.js?v=e11990d01a';
-import { createFirebaseAdapter } from './firebase.js?v=e11990d01a';
-import { createConnection, safeMessage } from './connection.js?v=e11990d01a';
-import { attachLiveConnection } from '../preview/app.js?v=e11990d01a';
-import { openBankWindow } from './plaid.js?v=e11990d01a';
-import { ACTIVITY_KEY } from './idle.js?v=e11990d01a';
+import { configuration } from './config.js?v=55a03ef99c';
+import { createFirebaseAdapter } from './firebase.js?v=55a03ef99c';
+import { createConnection, safeMessage } from './connection.js?v=55a03ef99c';
+import { attachLiveConnection } from '../preview/app.js?v=55a03ef99c';
+import { openBankWindow } from './plaid.js?v=55a03ef99c';
+import { ACTIVITY_KEY } from './idle.js?v=55a03ef99c';
 
 async function deviceId(uid) {
   const key = `averlen.web.device.${uid}`;

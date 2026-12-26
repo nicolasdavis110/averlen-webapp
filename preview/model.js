@@ -1,4 +1,4 @@
-import { transactions as specs } from './demo.js?v=e11990d01a';
+import { transactions as specs } from './demo.js?v=55a03ef99c';
 
 // This preview is intentionally isolated from authentication, storage, and APIs.
 export const categories = [

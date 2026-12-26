@@ -49,6 +49,14 @@ test('malformed deletion flags fail closed rather than showing a deleted row', (
   const data = fixture(); data.payload.changes.transactions[0].is_deleted = 'true';
   assert.throws(() => normalizeSnapshot(data.profile, data.billing, data.payload), { code: 'INVALID_SYNC_RESPONSE' });
 });
+test('a day saved with no balances at all is left out of net worth history', () => {
+  const data = fixture(), saved = data.payload.changes.net_worth_snapshots;
+  const row = (id, date, values) => ({ ...saved[0], id, date, total_assets: '0.00', total_liabilities: '0.00', manual_assets: '0.00', manual_liabilities: '0.00', ...values });
+  saved.push(row('empty', '2026-10-20T00:00:00.000Z'), row('debt-only', '2026-10-21T00:00:00.000Z', { total_liabilities: '50.00' }), row('even', '2026-10-22T00:00:00.000Z', { total_assets: '50.00', total_liabilities: '50.00' }));
+  const { history } = normalizeSnapshot(data.profile, data.billing, data.payload);
+  assert.deepEqual(history.map(point => [point.date, point.cents]), [['2026-09-25', 1050000], ['2026-10-21', -5000], ['2026-10-22', 0], ['2026-10-25', 1250000]]);
+});
+
 test('server DATE snapshots keep their calendar day in every browser time zone', () => {
   const data = fixture(), normalized = normalizeSnapshot(data.profile, data.billing, data.payload);
   assert.deepEqual(normalized.history.map(point => point.date), ['2026-09-25', '2026-10-25']);
