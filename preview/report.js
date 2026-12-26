@@ -1,9 +1,9 @@
 // Monthly report: what stood out in one finished month. Fixed rules only; it
 // says what Trends and Home don't, and says so plainly when nothing did.
 // Money is in cents. Every threshold lives in LIMITS so it can be tuned.
-import { categories, addMonths, forMonth, totals, categoryTotals, flowOf, trendsComparison, localDateKey } from './model.js?v=fd0c21d8ad';
-import { generate as moneyAhead, moneyAheadInputs, webTransactions, dayNumber, normalizeMerchant, brandKey } from './money-ahead.js?v=fd0c21d8ad';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=fd0c21d8ad';
+import { categories, addMonths, forMonth, totals, categoryTotals, flowOf, trendsComparison, localDateKey } from './model.js?v=834c8483e8';
+import { generate as moneyAhead, moneyAheadInputs, webTransactions, dayNumber, normalizeMerchant, brandKey } from './money-ahead.js?v=834c8483e8';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=834c8483e8';
 
 export const LIMITS = {
   findings: 4, perKind: 2,
@@ -28,6 +28,7 @@ export function reportMonth(selected, today) {
 const sum = list => list.reduce((total, row) => total + row.cents, 0);
 const median = values => { const s = [...values].sort((a, b) => a - b), mid = s.length >> 1; return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2; };
 const lastDay = month => { const [y, m] = month.split('-').map(Number); return `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`; };
+const nameOf = row => normalizeMerchant(row.merchantName ?? row.merchant);
 const brandOf = row => brandKey(row.merchantName ?? row.merchant);
 
 /**
@@ -47,7 +48,14 @@ export function monthReport(allRows, month, today = new Date(), { plans = {}, in
   if (!inMonth.length) return { month, spent, comparison: null, headline: null, findings: [], incomplete: unsure, empty: true };
 
   // The same "Usual" as Trends, or last month until there is enough history.
-  const options = { limit: Infinity };
+  // A month with less than half this one's active days is probably only partly
+  // recorded, so it can't say what is usual, unless most of a longer history is
+  // like that: then the household is.
+  const activeDays = list => new Set(list.map(row => row.date)).size, days = activeDays(inMonth);
+  const options = { limit: Infinity, baseline: history => {
+    const full = history.filter(entry => activeDays(entry.rows) * 2 >= days);
+    return history.length < LIMITS.usualMonths || full.length * 2 >= history.length ? full : history;
+  } };
   let compared = trendsComparison(rows, month, today, options);
   const usual = compared.available && compared.count >= LIMITS.usualMonths;
   if (!usual) compared = trendsComparison(rows, month, today, { ...options, previous: true });
@@ -64,12 +72,16 @@ export function monthReport(allRows, month, today = new Date(), { plans = {}, in
   const unusualPurchases = (categoryId, target) => {
     const list = charges.filter(row => row.category === categoryId && row.date.slice(0, 7) === target && !isRefunded(row));
     const found = [];
-    for (const [brand, own] of group(list, brandOf)) {
+    // Grouped by full name, so Best Buy and Best Western stay apart; earlier
+    // charges match loosely, so a store isn't called unusual because its bank
+    // name changed.
+    for (const [name, own] of group(list, nameOf)) {
+      if (!name) continue;
       const largest = Math.max(...own.map(row => row.cents));
       if (largest < LIMITS.riseCents) continue; // a few small charges are a habit, not a purchase
       const big = own.filter(row => row.cents >= largest / 2);
       const from = dayNumber(`${target}-01`);
-      const seenBefore = (byBrand.get(brand) || []).some(row => {
+      const seenBefore = (byBrand.get(brandOf(own[0])) || []).some(row => {
         const gap = from - dayNumber(row.date);
         return gap > 0 && gap <= LIMITS.lookbackDays && row.cents >= largest / 2;
       });
@@ -84,7 +96,8 @@ export function monthReport(allRows, month, today = new Date(), { plans = {}, in
   if (comparison) for (const driver of compared.drivers) {
     if (driver.delta < LIMITS.riseCents || driver.delta < driver.typical * LIMITS.riseShare) continue;
     const [found] = unusualPurchases(driver.id, month);
-    if (found && found.cents >= driver.delta * LIMITS.oneTimeShare) oneTime.push({ kind: 'oneTime', ...found, category: driver.id, categoryName: driver.name, impact: Math.min(found.cents, driver.delta) });
+    if (found && found.cents >= driver.delta * LIMITS.oneTimeShare) oneTime.push({ kind: 'oneTime', ...found, category: driver.id, categoryName: driver.name, impact: Math.min(found.cents, driver.delta),
+      fullLookback: oldest <= `${addMonths(month, -LIMITS.firstTimeMonths)}-01` });
   }
 
   // Above its earlier level three to five months running, without counting
@@ -123,6 +136,12 @@ export function monthReport(allRows, month, today = new Date(), { plans = {}, in
   const monthStart = new Date(`${month}-01T00:00:00`);
   const inputs = subscriptionInputs(rows);
   const detect = at => detectSubscriptions(inputs, { ...plans, categories, referenceAt: at, includeReview: true, incomplete: unsure, skipCategoryIds });
+  // A plan billed by use or number of seats varies; that is no price change. A
+  // yearly one has nothing in the last six months to compare.
+  const heldSteady = (changed, before) => (byBrand.get(brandOf(changed)) || [])
+    .filter(row => row.date < changed.date && dayNumber(changed.date) - dayNumber(row.date) <= LIMITS.lookbackDays && Math.abs(row.cents - before) <= before * LIMITS.similarShare)
+    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, LIMITS.steadyCharges)
+    .every(row => Math.abs(row.cents - before) <= Math.max(LIMITS.priceCents, before * LIMITS.steadyShare));
   const now = detect(+new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 1) - 1);
   const previous = detect(+monthStart - 1).filter(item => item.status === 'active');
   const matched = new Set();
@@ -132,7 +151,7 @@ export function monthReport(allRows, month, today = new Date(), { plans = {}, in
     if (old) {
       matched.add(old);
       const change = item.amount - old.amount;
-      if (within(item.id) && item.cycle.value === old.cycle.value && Math.abs(change) * 100 >= Math.max(LIMITS.priceCents, old.amount * 100 * LIMITS.priceShare) - .001) {
+      if (within(item.id) && item.cycle.value === old.cycle.value && heldSteady(byId.get(item.id), Math.round(old.amount * 100)) && Math.abs(change) * 100 >= Math.max(LIMITS.priceCents, old.amount * 100 * LIMITS.priceShare) - .001) {
         subscriptions.push({ kind: 'price', ...base, before: Math.round(old.amount * 100), impact: Math.round(Math.abs(monthlyEquivalent(item) - monthlyEquivalent(old)) * 1200) });
       }
       continue;
@@ -181,7 +200,7 @@ export function monthReport(allRows, month, today = new Date(), { plans = {}, in
   // The same store and amount within a day, unless that is normal there.
   for (const [, own] of byBrand) {
     const pairs = [];
-    for (const [, same] of group(own.filter(row => row.cents >= LIMITS.duplicateCents && row.date <= end), row => `${normalizeMerchant(row.merchantName ?? row.merchant)}|${row.cents}`)) {
+    for (const [, same] of group(own.filter(row => nameOf(row) && row.cents >= LIMITS.duplicateCents && row.date <= end), row => `${normalizeMerchant(row.merchantName ?? row.merchant)}|${row.cents}`)) {
       const sorted = same.sort((a, b) => a.date.localeCompare(b.date));
       for (let i = 1; i < sorted.length; i++) {
         if (dayNumber(sorted[i].date) - dayNumber(sorted[i - 1].date) <= LIMITS.duplicateDays) pairs.push([sorted[i], sorted[i - 1]]);
@@ -195,8 +214,8 @@ export function monthReport(allRows, month, today = new Date(), { plans = {}, in
 
   const firstTime = [];
   if (history.length > LIMITS.firstTimeMonths) {
-    for (const [, own] of byBrand) {
-      if (own.some(row => row.date < `${month}-01`)) continue;
+    for (const [brand, own] of byBrand) {
+      if (!brand || own.some(row => row.date < `${month}-01`)) continue;
       const big = own.filter(row => row.date <= end && row.cents >= LIMITS.firstTimeCents && !isRefunded(row));
       if (big.length) firstTime.push({ kind: 'firstTime', merchant: big[0].merchant, cents: sum(big), count: big.length, ids: big.map(row => row.id), impact: sum(big) });
     }

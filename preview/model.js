@@ -1,4 +1,4 @@
-import { transactions as specs } from './demo.js?v=fd0c21d8ad';
+import { transactions as specs } from './demo.js?v=834c8483e8';
 
 // This preview is intentionally isolated from authentication, storage, and APIs.
 export const categories = [
@@ -228,13 +228,14 @@ export function pace(rows, month, today = new Date()) {
 export function trendsComparison(rows, month, today = new Date(), options = {}) {
   rows = rows.filter(tx => !tx.trendExcluded);
   const isCurrent = month === localDateKey(today).slice(0, 7), cutoff = options.cutoff ?? (isCurrent ? today.getDate() : 31);
-  const history = [];
+  let history = [];
   for (let offset = 1; offset <= (options.previous ? 1 : 12); offset++) {
     const target = addMonths(month, -offset);
     if (!isCovered(rows, target)) break;
     const monthRows = forMonth(rows, target, cutoff);
     if (monthRows.length) history.unshift({ month: target, rows: monthRows });
   }
+  if (options.baseline) history = options.baseline(history);
   const count = history.length;
   const label = !count ? 'Not enough history' : isCurrent ? (count === 1 ? 'vs prior month to date' : 'vs typical month to date') : (count === 1 ? 'vs prior month' : `vs ${count}-mo avg`);
   if (!count || !forMonth(rows, month, cutoff).length) return { available: false, label, count, drivers: [], totalDelta: 0 };

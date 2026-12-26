@@ -1,13 +1,13 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=fd0c21d8ad';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=fd0c21d8ad';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=fd0c21d8ad';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=fd0c21d8ad';
-import { monthReport, reportMonth, reportCardMonth } from './report.js?v=fd0c21d8ad';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=fd0c21d8ad';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=fd0c21d8ad';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=fd0c21d8ad';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=834c8483e8';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=834c8483e8';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=834c8483e8';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=834c8483e8';
+import { monthReport, reportMonth, reportCardMonth } from './report.js?v=834c8483e8';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=834c8483e8';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=834c8483e8';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=834c8483e8';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=fd0c21d8ad';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=834c8483e8';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -2582,14 +2582,14 @@ function reportHeadline({ month, spent, comparison, headline }) {
   const { purchase, categories: names, offset, direction } = headline;
   const elsewhere = offset ? `, partly offset by ${direction === 'more' ? 'lower' : 'higher'} spending elsewhere` : '';
   const why = purchase ? `${offset ? 'The biggest reason was' : 'Most of it was'} ${purchase.count === 1 ? `one ${money(purchase.cents)} charge` : `${money(purchase.cents)} across ${purchase.count} charges`} at ${purchase.merchant}${elsewhere}.`
-    : names ? `${offset ? 'The biggest reason was' : 'Most of it was'} ${direction === 'more' ? 'higher' : 'lower'} spending on ${names.join(' and ')}${elsewhere}.`
+    : names ? `${offset ? 'The biggest reason was' : 'Most of it was'} ${direction === 'more' ? 'higher' : 'lower'} spending on ${names.map(entry => entry === 'Uncategorized' ? 'uncategorized purchases' : entry).join(' and ')}${elsewhere}.`
     : 'It was spread across several categories.';
   return { title: `${name}: ${money(Math.abs(comparison.delta))} ${direction} than ${against}`, why };
 }
 const spelled = count => ['zero', 'one', 'two', 'three', 'four', 'five'][count] || String(count);
 function reportFinding(item) {
   switch (item.kind) {
-    case 'oneTime': return ['One-time', item.merchant, `${exactMoney(item.cents)}${item.count > 1 ? ` across ${item.count} charges` : ''} in ${item.categoryName}. Nothing this large there in the six months before.`];
+    case 'oneTime': return ['One-time', item.merchant, `${exactMoney(item.cents)}${item.count > 1 ? ` across ${item.count} charges` : ''} in ${item.categoryName}. Nothing this large there in ${item.fullLookback ? 'the six months before' : 'your earlier records'}.`];
     case 'creeping': return ['Creeping up', item.categoryName, `Above its earlier level ${spelled(item.months)} months in a row: ${money(item.cents)} this month${item.setAside ? ' without one-time purchases' : ''}, around ${money(item.before)} before.`];
     case 'price': return ['Price change', item.merchant, `Went ${item.cents > item.before ? 'up' : 'down'} from ${exactMoney(item.before)} to ${exactMoney(item.cents)}.`];
     case 'newSubscription': return ['New subscription', item.merchant, `${exactMoney(item.cents)} · ${item.cycle.label.toLowerCase()}, since ${dateLabel(item.since)}.`];

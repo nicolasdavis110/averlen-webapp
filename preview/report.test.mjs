@@ -177,3 +177,28 @@ test('a bill price change needs four steady charges before it', async () => {
     assert.deepEqual(only(run([...steady(), ...other, ...bill([7000, 7000, 7000, 7000, 8000])]), 'price').map(item => item.cents), [8000], 'another service from the company');
   } finally { slug.slug = old; }
 });
+test('six months before are only claimed when recorded', () => {
+  const trip = tx('2026-11-12', 'Southwest', 38000, 'shopping');
+  assert.equal(only(run([...steady(2), trip]), 'oneTime')[0].fullLookback, false);
+  assert.equal(only(run([...steady(), trip]), 'oneTime')[0].fullLookback, true);
+});
+test('a household that rarely spends keeps its comparison after a busy month', () => {
+  const busy = Array.from({ length: 20 }, (_, i) => tx(`2026-11-${String(i + 1).padStart(2, '0')}`, `Store ${i}`, 3000, 'shopping'));
+  assert.equal(run([...steady(), ...busy]).comparison.usual, true);
+});
+test('a barely recorded month is not a baseline', () => {
+  const full = m => Array.from({ length: 26 }, (_, i) => tx(`${m}-${String(i + 1).padStart(2, '0')}`, 'Cafe', 2000, 'restaurants'));
+  const rows = [...full('2026-11'), ...full('2026-12'), tx('2026-10-01', 'Cafe', 2000, 'restaurants'), tx('2026-10-20', 'Cafe', 2000, 'restaurants')];
+  assert.equal(run(rows).comparison, null);
+  assert.ok(run([...rows, ...full('2026-10')]).comparison);
+});
+test('a subscription that varies has no price change', () => {
+  const amounts = [2199, 1849, 2099, 1749, 1999, 1899, 1849];
+  const rows = steady(); amounts.forEach((cents, i) => rows.push(tx(`${addMonths(month, -i)}-05`, 'Netflix', cents, 'subscriptions')));
+  assert.equal(only(run(rows), 'price').length, 0);
+});
+test('stores sharing a first word stay apart, and nameless charges are left out', () => {
+  const found = only(run([...steady(), tx('2026-11-12', 'Best Buy', 38000, 'shopping'), tx('2026-11-13', 'Best Western', 30000, 'shopping')]), 'oneTime');
+  assert.deepEqual([found[0].merchant, found[0].cents], ['Best Buy', 38000]);
+  assert.ok(run([...steady(), tx('2026-11-12', '', 38000, 'shopping'), tx('2026-11-12', '', 38000, 'shopping')]).findings.every(item => item.merchant));
+});
