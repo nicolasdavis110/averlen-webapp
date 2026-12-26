@@ -209,7 +209,7 @@ footer { padding: 0 40px 28px; max-width: 1392px; margin: auto; display: flex; j
 .coming-up-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .coming-up-heading strong { display: block; font-size: 15px; font-weight: 600; }
 .coming-up-heading small { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; }
-.coming-up-next { font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
+.coming-up-next { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
 .coming-up-empty { font-size: 13px; color: var(--muted); }
 .coming-up-totals { display: flex; flex-wrap: wrap; gap: 14px 40px; }
 .coming-up-figure { font-size: 16px; font-weight: 600; margin-top: 5px; font-variant-numeric: tabular-nums; }
@@ -221,16 +221,12 @@ footer { padding: 0 40px 28px; max-width: 1392px; margin: auto; display: flex; j
 .coming-up-summary, .coming-up-empty-card, .coming-up-change { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 16px 18px; }
 .coming-up-summary .note, .coming-up-empty-card .note { margin-top: 12px; }
 .coming-up-day .day-header { margin: 0; padding: 4px 2px 8px; font-weight: 600; }
-.coming-up-row { display: grid; grid-template-columns: 34px minmax(0,1fr) auto; align-items: center; gap: 12px; width: 100%; text-align: left; background: none; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px 14px; color: var(--text); font: inherit; margin-bottom: 8px; cursor: pointer; }
+.coming-up-row { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; align-items: center; gap: 12px; width: 100%; text-align: left; background: none; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px 14px; color: var(--text); font: inherit; margin-bottom: 8px; cursor: pointer; }
 .coming-up-row:hover { border-color: var(--green); }
 .coming-up-row small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
 .coming-up-row .merchant { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .coming-up-row strong { font-size: 13px; font-variant-numeric: tabular-nums; }
-.coming-up-arrow { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; }
-.coming-up-arrow svg { width: 15px; height: 15px; }
-.coming-up-arrow.in { background: var(--positive-wash); color: var(--green); }
-.coming-up-arrow.out { background: var(--blue-wash); color: var(--blue); }
-.coming-up-change-open { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; }
+.coming-up-change-open { display: grid; grid-template-columns: 36px minmax(0,1fr); gap: 12px; align-items: start; width: 100%; text-align: left; background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; }
 .coming-up-change-open:hover strong { color: var(--green); }
 .coming-up-change-title { display: block; color: var(--blue); font-size: 11px; font-weight: 600; margin-bottom: 4px; }
 .coming-up-change-open strong { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
@@ -266,9 +262,14 @@ body > .save-notice { position: fixed; z-index: 50; top: max(16px,env(safe-area-
 .subscriptions-summary strong { font-size: 15px; font-weight: 600; }
 .subscriptions-notes { grid-column: 2 / -1; color: var(--muted); font-size: 13px; display: grid; gap: 4px; line-height: 1.5; overflow-wrap: anywhere; }
 .subscriptions-notes b { color: var(--green); }
-.plan-next { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 10px; color: var(--text); }
-.plan-row { display: grid; gap: 6px; padding: 15px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.plan-next { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 10px; color: var(--text); }
+.coming-up-next .category-icon, .plan-next .category-icon, .dialog-merchant .category-icon { flex: none; }
+.dialog-merchant { display: flex; align-items: center; gap: 12px; }
+.dialog-merchant p { margin: 0; }
+.plan-row { display: grid; grid-template-columns: 36px minmax(0,1fr); gap: 6px 12px; padding: 15px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .plan-row > div { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; justify-content: space-between; }
+.plan-row > * { grid-column: 2; }
+.plan-row > .category-icon { grid-column: 1; grid-row: 1 / span 3; }
 .plan-row small { color: var(--muted); line-height: 1.5; }
 #subscription-editor .form-field { margin-block: 16px; }
 @media(max-width: 540px) {
