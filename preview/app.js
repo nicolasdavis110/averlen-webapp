@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=94339ca392';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=94339ca392';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=94339ca392';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=94339ca392';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=94339ca392';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=94339ca392';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=94339ca392';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=860758f542';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=860758f542';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=860758f542';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=860758f542';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=860758f542';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=860758f542';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=860758f542';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=94339ca392';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=860758f542';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -2301,16 +2301,26 @@ async function showBanks() {
   try { banks = await liveConnection.banks(); }
   catch (error) { if (loading.isConnected && dialog.open) openDialog('Connected banks', `<p class="form-error" role="alert">${esc(liveMessage(error))}</p><div class="button-row"><button class="button" data-action="banks-info">Try again</button></div>`); return; }
   if (!loading.isConnected || !dialog.open) return;
-  const accountRow = account => `<div class="definition"><span>${esc(account.name)}${account.mask ? ` ••${esc(account.mask)}` : ''}</span><strong>${esc(bankGroup[account.type])}</strong></div>`;
+  const accountName = account => `${esc(account.name)}${account.mask ? ` ••${esc(account.mask)}` : ''}`;
+  // On and off accounts in one list, so each button knows its account.
+  const switchable = [...live.bankAccounts.map(account => ({ ...account, off: false })), ...live.accountsOff.map(account => ({ ...account, off: true }))];
+  const accountRow = (account, bank) => {
+    const button = bank.canManage && live.canSwitchAccounts ? `<button class="button small" data-switch-account="${switchable.indexOf(account)}" aria-label="Turn ${account.off ? 'on' : 'off'} ${accountName(account)}">Turn ${account.off ? 'on' : 'off'}</button>` : '';
+    return `<div class="definition bank-account"><span>${accountName(account)}<small class="subtle">${account.off ? 'Off · doesn’t count toward anything' : esc(bankGroup[account.type])}</small></span>${button}</div>`;
+  };
   const toSignIn = new Set(live.banksToSignIn.map(bank => bank.id));
   const signInRow = (bank, index) => `<div class="definition"><span>${bank.canManage ? 'This bank needs you to sign in again.' : 'Your partner needs to sign in to this bank again.'}</span>${bank.canManage ? `<button class="button primary small" data-bank-sign-in="${index}" aria-label="Sign in to ${esc(bank.name)} again">Sign in again</button>` : ''}</div>`;
   const bankSection = (bank, index) => {
     const label = bank.canManage ? `<button class="button danger small" data-disconnect-bank="${index}" aria-label="Disconnect ${esc(bank.name)}">Disconnect</button>` : '<small class="subtle">Connected by your partner</small>';
-    return `<div class="bank-heading"><h3 class="dialog-subhead">${esc(bank.name)}</h3>${label}</div>${toSignIn.has(bank.id) ? signInRow(bank, index) : ''}${live.bankAccounts.filter(account => account.itemId === bank.id).map(accountRow).join('')}`;
+    return `<div class="bank-heading"><h3 class="dialog-subhead">${esc(bank.name)}</h3>${label}</div>${toSignIn.has(bank.id) ? signInRow(bank, index) : ''}${switchable.filter(account => account.itemId === bank.id).map(account => accountRow(account, bank)).join('')}`;
   };
   const partners = banks.some(bank => !bank.canManage);
-  openDialog('Connected banks', `${live.banksUnavailable && banks.length ? '<p class="preview-note">Bank balances couldn’t be loaded right now, so accounts aren’t listed. Your saved records are unaffected.</p>' : ''}${banks.length ? banks.map(bankSection).join('') : '<p class="subtle">No banks are connected to your household.</p>'}<p class="note">${partners ? 'Only the person who connected a bank can disconnect it. ' : ''}To connect another bank, use the iPhone or iPad app.</p><p id="bank-error" role="alert" class="form-error"></p>`);
+  openDialog('Connected banks', `${live.banksUnavailable && banks.length ? '<p class="preview-note">Bank balances couldn’t be loaded right now, so accounts aren’t listed. Your saved records are unaffected.</p>' : ''}${banks.length ? banks.map(bankSection).join('') : '<p class="subtle">No banks are connected to your household.</p>'}<p class="note">${partners ? 'Only the person who connected a bank can change it. ' : ''}To connect another bank, use the iPhone or iPad app.</p><p id="bank-error" role="alert" class="form-error"></p>`);
   dialog.querySelectorAll('[data-bank-sign-in]').forEach(button => button.addEventListener('click', () => { void signInToBank(banks[Number(button.dataset.bankSignIn)], button); }));
+  dialog.querySelectorAll('[data-switch-account]').forEach(button => button.addEventListener('click', () => {
+    const account = switchable[Number(button.dataset.switchAccount)];
+    confirmSwitchAccount(banks.find(bank => bank.id === account.itemId), account);
+  }));
   dialog.querySelectorAll('[data-disconnect-bank]').forEach(button => button.addEventListener('click', () => confirmDisconnectBank(banks[Number(button.dataset.disconnectBank)])));
 }
 // Plaid's window opens on top of the page, so our own dialog has to close
@@ -2338,6 +2348,49 @@ async function signInToBank(bank, button) {
     else await showBanks();
     const target = dialog.querySelector('#bank-error'); if (target) target.textContent = liveMessage(error);
   }
+}
+// For banks that share every account or none: leaves one account out of Averlen
+// while the rest of the bank stays connected.
+function confirmSwitchAccount(bank, account) {
+  if (!bank || !account) return;
+  const off = !account.off, name = `${account.name}${account.mask ? ` ••${account.mask}` : ''}`, done = off ? 'off' : 'on';
+  const details = off ? `<p class="subtle">Its balance will stop counting in your net worth and plans, and new transactions from it won’t come in. This applies to your whole household. Your other ${esc(bank.name)} accounts stay as they are.</p>
+    <fieldset class="account-choice"><legend>What about transactions already in Averlen?</legend>
+    <label><input type="radio" name="past" value="remove" required><span><strong>Remove them</strong><small>They stop counting in spending and trends. Notes and category changes on them are lost, even if you turn the account on again.</small></span></label>
+    <label><input type="radio" name="past" value="keep" required><span><strong>Keep them</strong><small>Past spending and trends stay the same.</small></span></label></fieldset>
+    <p class="note">Your bank still shares this account with Averlen’s bank provider, Plaid. To stop that, disconnect the whole bank. Net worth from earlier days and transactions you added from a file aren’t changed.</p>`
+    : '<p class="subtle">Its balance will count again, and Averlen will add back the transactions your bank still has, up to about two years.</p>';
+  openDialog(`Turn ${done} ${name}?`, `${details}<form id="switch-account-form"><p id="switch-account-error" role="alert" class="form-error"></p><div class="button-row"><button type="submit" class="button ${off ? 'danger' : 'primary'}">Turn ${done}</button><button type="button" class="button" id="cancel-switch-account">Cancel</button></div></form>`);
+  const form = document.querySelector('#switch-account-form'), choices = [...dialog.querySelectorAll('[name="past"]')];
+  // The choices sit above the form's buttons but belong to it.
+  choices.forEach(input => input.setAttribute('form', form.id));
+  document.querySelector('#cancel-switch-account').addEventListener('click', () => { void showBanks(); });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = form.querySelector('[type=submit]'), close = document.querySelector('#close-dialog'), live = state.liveData;
+    if (button.disabled) return;
+    const removeTransactions = choices.find(input => input.checked)?.value === 'remove';
+    const controls = [button, close, form.querySelector('#cancel-switch-account'), ...choices];
+    controls.forEach(control => { control.disabled = true; }); dialog.dataset.busy = 'true';
+    form.querySelector('#switch-account-error').textContent = '';
+    const finish = showButtonProgress(button, `Turning ${done}…`);
+    try {
+      const { count } = await liveConnection.switchAccount(bank.id, account.id, { off, removeTransactions });
+      delete dialog.dataset.busy; close.disabled = false;
+      const title = `Account turned ${done}`;
+      openDialog(title, `<p class="subtle" role="status">${esc(name)} is ${done}. Reloading your records…</p>`);
+      try { await liveConnection.refresh(); } catch { /* the page shows its own load error */ }
+      const rows = count ? ` ${count.toLocaleString()} transaction${count === 1 ? ' was' : 's were'} ${off ? 'removed' : 'added back'}.` : '';
+      if (state.phase === 'ready') openDialog(title, `<p class="subtle">${esc(name)} is ${done}${off ? ' and no longer counts toward your balances' : ' and counts again'}.${rows}</p><p class="note">${off ? 'You can turn it on again in Settings, under Connected banks. ' : ''}The iPhone or iPad app catches up the next time it syncs.</p>`);
+      announce(`${name} was turned ${done}.`);
+    } catch (error) {
+      delete dialog.dataset.busy; close.disabled = false;
+      // Signed out or switched account meanwhile: that page speaks for itself.
+      if (!form.isConnected || live !== state.liveData) return;
+      finish(); controls.forEach(control => { control.disabled = false; });
+      form.querySelector('#switch-account-error').textContent = liveMessage(error);
+    }
+  });
 }
 function confirmDisconnectBank(bank) {
   if (!bank) return;

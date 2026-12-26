@@ -69,6 +69,18 @@ if (bankMode) {
     return bankMode === 'fail' ? { status: 502, body: { error: 'Could not disconnect.' } } : { status: 200, body: { success: true } };
   };
 }
+// Accounts: ?accounts=ok can turn accounts off and on; fail and lost show those errors.
+const accountMode = new URLSearchParams(location.search).get('accounts');
+if (accountMode) {
+  data.items.push({ item_id: 'item-2', institution_name: 'Partner <em>Credit</em> Union', can_manage: false });
+  data.balances['item-1'].turned_off = [];
+  data.balances['item-2'] = { accounts: [{ id: 'p1', name: 'Partner <b>checking</b>', type: 'depository', mask: '9999', balances: { current: 10 } }], turned_off: [{ id: 'p2', name: 'Partner savings', type: 'depository', mask: '8888' }] };
+  data.switchAccount = async ({ off }) => {
+    await new Promise(resolve => setTimeout(resolve, 900));
+    if (accountMode === 'fail') return { status: 500, body: { error: 'Failed to change this account.' } };
+    return accountMode === 'lost' ? { lost: true } : { status: 200, body: { success: true, [off ? 'removed' : 'added']: 1204 } };
+  };
+}
 const fakeBankWindow = (token, { signal, onOpen }) => new Promise(resolve => {
   const box = document.createElement('div'); box.id = 'qa-bank-window';
   box.style.cssText = 'position:fixed;inset:20% 10%;background:#fff;color:#000;padding:30px;z-index:9999';

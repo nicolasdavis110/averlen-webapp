@@ -173,7 +173,7 @@ export function normalizeSnapshot(profile, billing, payload) {
       nicknames: plainObject(preferences.get('candor_account_nicknames')), hideIdle: preferences.get('candor_hide_idle_accounts') === true,
       recurring: recurringChoices(settings.recurring_overrides),
     },
-    bankAccounts: [], banksUnavailable: null, banksToSignIn: [], bankNames: [],
+    bankAccounts: [], accountsOff: [], canSwitchAccounts: false, banksUnavailable: null, banksToSignIn: [], bankNames: [],
   };
 }
 
@@ -256,3 +256,13 @@ export function normalizeBankAccounts(items) {
   }
   return accounts;
 }
+
+// Accounts someone turned off inside a connected bank. The server names them
+// without a balance and leaves them out of everything else. An older server
+// doesn't send the list; then the page doesn't offer to turn accounts off.
+export function accountsTurnedOff(items) {
+  return items.flatMap(({ item, response }) => (Array.isArray(response?.turned_off) ? response.turned_off : [])
+    .filter(account => typeof account?.id === 'string' && account.id)
+    .map(account => ({ id: account.id, itemId: item.item_id, name: text(account.name) || 'Account', mask: text(account.mask), type: text(account.type) })));
+}
+export const canSwitchAccounts = items => items.length > 0 && items.every(({ response }) => Array.isArray(response?.turned_off));

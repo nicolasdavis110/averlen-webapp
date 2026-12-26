@@ -484,6 +484,49 @@ test('signing out while a bank is being disconnected never reports a result to t
   await connection.signOut(); release(); await pending;
   connection.dispose();
 });
+const switchData = () => { const data = fixture(); data.balances['item-1'].turned_off = []; return data; };
+test('turning an account off sends only that account and takes it out of every balance', async () => {
+  const data = switchData(); data.items.push({ item_id: 'item-partner', institution_name: 'Partner Bank', can_manage: false }); data.balances['item-partner'] = { accounts: [], turned_off: [] };
+  const { server, connection, events } = await setup(data);
+  assert.equal(events.at(-1).data.canSwitchAccounts, true);
+  await assert.rejects(connection.switchAccount('item-partner', 'x', { off: true }), { code: 'ACCOUNT_NOT_YOURS' });
+  assert.deepEqual(await connection.switchAccount('item-1', 'acct-checking', { off: true, removeTransactions: true }), { count: 3 });
+  assert.deepEqual(server.requests.filter(row => row.path === '/turn_off_account').map(row => row.body), [{ item_id: 'item-1', account_id: 'acct-checking', remove_transactions: true }]);
+  await connection.refresh();
+  assert.deepEqual(events.at(-1).data.bankAccounts.map(account => account.id), ['acct-card']);
+  assert.deepEqual(events.at(-1).data.accountsOff, [{ id: 'acct-checking', itemId: 'item-1', name: 'Checking', mask: '1111', type: 'depository' }]);
+  await connection.switchAccount('item-1', 'acct-checking', { off: false });
+  assert.deepEqual(server.requests.find(row => row.path === '/turn_on_account').body, { item_id: 'item-1', account_id: 'acct-checking' });
+  await connection.refresh();
+  assert.equal(events.at(-1).data.bankAccounts.length, 2);
+  connection.dispose();
+});
+test('a failed or lost account change says what really happened and is never sent twice', async () => {
+  const cases = [
+    [{ status: 500, body: { error: 'Failed to change this account.' } }, 'ACCOUNT_NOT_CHANGED'],
+    [{ status: 500, body: { error: 'Failed.', code: 'ITEM_LOGIN_REQUIRED' } }, 'ITEM_LOGIN_REQUIRED'],
+    [{ status: 404, body: { error: 'Account not found.', code: 'ACCOUNT_NOT_FOUND' } }, 'ACCOUNT_NOT_FOUND'],
+    [{ status: 409, body: { error: 'Busy.', code: 'HOUSEHOLD_BUSY' } }, 'HOUSEHOLD_BUSY'],
+    [{ status: 502, body: {} }, 'ACCOUNT_UNCONFIRMED'],
+    [{ lost: true }, 'ACCOUNT_UNCONFIRMED'],
+    [{ lost: true, changed: true }, null],
+  ];
+  for (const [reply, code] of cases) {
+    const data = switchData(); data.switchAccount = async () => reply;
+    const { server, connection } = await setup(data);
+    const change = connection.switchAccount('item-1', 'acct-checking', { off: true, removeTransactions: false });
+    if (code) await assert.rejects(change, { code }); else assert.deepEqual(await change, { count: null });
+    assert.equal(paths(server).filter(path => path === '/turn_off_account').length, 1);
+    if (code) assert.notEqual(safeMessage({ code }), safeMessage({ code: 'SOMETHING_ELSE' }));
+    connection.dispose();
+  }
+});
+test('a server that cannot switch accounts yet offers no buttons', async () => {
+  const { connection, events } = await setup(fixture());
+  assert.equal(events.at(-1).data.canSwitchAccounts, false);
+  assert.deepEqual(events.at(-1).data.accountsOff, []);
+  connection.dispose();
+});
 const signInData = () => {
   const data = fixture();
   data.items.push({ item_id: 'item-partner', institution_name: 'Partner Bank', can_manage: false }, { item_id: 'item-ok', institution_name: 'Fine Bank', can_manage: true });
