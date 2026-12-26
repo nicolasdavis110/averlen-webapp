@@ -78,6 +78,16 @@ test('saved planning preferences are unwrapped for the Wealth tab', () => {
   assert.equal(result.plans.hideIdle, true);
   assert.equal(result.accounts[0].icon, 'chart.line.uptrend.xyaxis');
 });
+test('the pension is read from its own setting, never from the plan', () => {
+  const data = fixture();
+  const pref = (key, v) => ({ id: key, household_id: data.payload.household_id, user_id: null, pref_key: key, pref_value: { v } });
+  const plan = { currentAge: 40, targetRetirementAge: 65, targetAnnualSpending: 50000 };
+  const pension = { annualAmount: 24000, startAge: 62, indexed: true };
+  const load = prefs => { data.payload.changes.user_preferences = prefs; return normalizeSnapshot(data.profile, data.billing, data.payload).plans.retirement; };
+  assert.deepEqual(load([pref('candor_retirement_plan', plan), pref('candor_retirement_pension', pension)]), { ...plan, pension });
+  assert.equal(load([pref('candor_retirement_plan', { ...plan, pension })]).pension, null);
+  assert.equal(load([pref('candor_retirement_pension', pension)]), null);
+});
 test('malformed bank balances are rejected rather than shown', () => {
   assert.throws(() => normalizeBankAccounts([{ item: { item_id: 'i' }, response: { accounts: [{ id: 'a', type: 'depository', balances: { current: '12' } }] } }]), /INVALID_BALANCES/);
   assert.throws(() => normalizeBankAccounts([{ item: {}, response: { accounts: [] } }]), /INVALID_BALANCES/);
