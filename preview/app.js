@@ -1,12 +1,12 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=e11990d01a';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=e11990d01a';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=e11990d01a';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=e11990d01a';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=e11990d01a';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=e11990d01a';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=e11990d01a';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=55a03ef99c';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=55a03ef99c';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=55a03ef99c';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=55a03ef99c';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=55a03ef99c';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=55a03ef99c';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=55a03ef99c';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=e11990d01a';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=55a03ef99c';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -1301,13 +1301,13 @@ function wealth() {
     ? `<section class="card full history-card">${range}${model.change ? `<div class="section-heading"><div id="history-title"><h2>Net worth history</h2><p class="card-subtitle">${date(start.date)} – ${date(end.date)}</p></div>${changeChip(model.change)}</div>${historyChart(model.points)}${mine ? '<p class="note">Estimated history using your current ownership shares.</p>' : ''}${movement}` : '<p class="note">Only one balance in this period. Choose a longer range to compare.</p>'}</section>`
     : `<section class="card full"><p class="subtle">History starts with two balance dates.</p></section>`;
   const ledger = model.groups.length
-    ? `<section class="card ledger full">${model.groups.map(group => `<div class="ledger-group ${group.asset ? 'asset' : 'liability'}"><div class="ledger-head">${icon(group.glyph)}<span>${group.title}</span><strong>${roundMoney(group.accounts.reduce((total, account) => total + account.shareCents, 0))}</strong></div>${group.accounts.map(account => `<button class="ledger-row" data-account="${esc(account.id)}"><span class="ledger-icon">${icon(group.glyph)}</span><span class="ledger-name">${esc(account.name)}</span><strong>${roundMoney(account.shareCents)}</strong>${chevron}</button>`).join('')}</div>`).join('')}</section>`
+    ? `<section class="card ledger full">${[true, false].map(asset => model.groups.filter(group => group.asset === asset)).filter(side => side.length).map(side => `<div class="ledger-side">${side.map(group => `<div class="ledger-group ${group.asset ? 'asset' : 'liability'}"><div class="ledger-head">${icon(group.glyph)}<span>${group.title}</span><strong>${roundMoney(group.accounts.reduce((total, account) => total + account.shareCents, 0))}</strong></div>${group.accounts.map(account => `<button class="ledger-row" data-account="${esc(account.id)}"><span class="ledger-icon">${icon(group.glyph)}</span><span class="ledger-name">${esc(account.name)}</span><strong>${roundMoney(account.shareCents)}</strong>${chevron}</button>`).join('')}</div>`).join('')}</div>`).join('')}</section>`
     : `<section class="card notice-card full"><span class="plan-icon">${icon('bank')}</span><div><strong>No accounts yet</strong><p class="subtle">${model.live ? 'Connect a bank or add a manual account in the iPhone or iPad app.' : 'Add a manual account to start your picture.'}</p></div></section>`;
-  // A long account list would leave the first column short, so Next steps moves
-  // under the history there. One column always keeps Next steps last.
+  // Overview and Next steps sit beside the history, with every account below, so
+  // the chart's height never depends on how many accounts there are. One column
+  // always keeps Next steps last.
   const nextSteps = `<div class="section-label next-steps">NEXT STEPS</div><div class="plan-cards next-steps">${planningCards()}</div>`;
-  const longList = model.groups.reduce((count, group) => count + group.accounts.length, 0) > 12;
-  main.innerHTML = `<div class="wealth-layout"><div class="wealth-column"><div class="section-label">OVERVIEW</div>${hero}${notice}<div class="section-label">PROGRESS</div>${progress}${longList ? nextSteps : ''}</div><div class="wealth-column"><div class="accounts-heading"><div class="section-label">ACCOUNTS${model.tracked ? `<small>${model.tracked} tracked</small>` : ''}</div>${model.live ? '' : '<button class="button" data-action="add-account">+ Add manual account</button>'}</div>${ledger}${longList ? '' : nextSteps}</div></div>`;
+  main.innerHTML = `<div class="wealth-layout"><div class="wealth-column"><div class="section-label">OVERVIEW</div>${hero}${notice}${nextSteps}</div><div class="wealth-column"><div class="section-label">PROGRESS</div>${progress}</div><div class="wealth-column wealth-accounts"><div class="accounts-heading"><div class="section-label">ACCOUNTS${model.tracked ? `<small>${model.tracked} tracked</small>` : ''}</div>${model.live ? '' : '<button class="button" data-action="add-account">+ Add manual account</button>'}</div>${ledger}</div></div>`;
   main.querySelectorAll('[data-range]').forEach(button => button.addEventListener('click', () => {
     state.historyRange = Number(button.dataset.range);
     wealth();

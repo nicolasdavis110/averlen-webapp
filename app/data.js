@@ -158,6 +158,8 @@ export function normalizeSnapshot(profile, billing, payload) {
     if (flag(row.is_deleted)) continue;
     const assets = cents(row.total_assets) + cents(row.manual_assets);
     const liabilities = cents(row.total_liabilities) + cents(row.manual_liabilities);
+    // A day saved with nothing in it means balances hadn't loaded, not $0.
+    if (!assets && !liabilities) continue;
     const date = day(row.date, { calendarDate: true });
     const prior = historyByDate.get(date);
     if (!prior || Number(row.version) >= prior.version) historyByDate.set(date, { date, assets, liabilities, cents: assets - liabilities, version: Number(row.version) || 0 });
