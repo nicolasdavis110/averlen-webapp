@@ -1,13 +1,14 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=08958c1e5c';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, wellRecorded, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=08958c1e5c';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=08958c1e5c';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=08958c1e5c';
-import { monthReport, reportMonth, reportCardMonth } from './report.js?v=08958c1e5c';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=08958c1e5c';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=08958c1e5c';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=08958c1e5c';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=6d6ba55725';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, wellRecorded, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=6d6ba55725';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=6d6ba55725';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=6d6ba55725';
+import { monthReport, reportMonth, reportCardMonth } from './report.js?v=6d6ba55725';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=6d6ba55725';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=6d6ba55725';
+import { WEEKLY_NOTICE_VERSION, WEEKLY_NOTICE_HTML, weekFromHash, weekName, clockName } from './weekly-email.js?v=6d6ba55725';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=6d6ba55725';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=08958c1e5c';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=6d6ba55725';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -120,8 +121,10 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 // last read, sent with each question. stopped: what happened to a question
 // that was stopped, kept on screen until the next question or turning on.
 const freshAsk = () => ({ turns: [], expires: 0, draft: '', question: '', answer: '', laid: null, details: [], context: '', editQuestion: '', nextStep: '', outcome: '', warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', checked: false, available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
+// The weekly email choice. choice: the server's last answer, null until it comes.
+const freshWeekly = () => ({ choice: null, loading: false, saving: false, error: '', seq: 0 });
 const resetDashboard = () => ({ visit: null, allDates: false, historyRange: null, compareAverage: false, trendAnchor: null, driver: null });
-const state = { ...resetDashboard(), ask: freshAsk(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
+const state = { ...resetDashboard(), ask: freshAsk(), weekly: freshWeekly(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
 const catFor = id => categories.find(cat => cat.id === id) || { name: 'Uncategorized', color: '#6C6E73', icon: 'bag' };
@@ -908,6 +911,71 @@ async function chooseAskConsent(agreed) {
     if (state.liveData === data && a.seq === seq) { redrawAsk(); if (a.consent === 'unknown') void loadAskConsent({ quiet: true }); }
   }
 }
+// MARK: Weekly email
+// Settings lists it once the server offers it to this household, and for as
+// long as the person has it on, so it can always be turned off.
+const weeklyReachable = () => Boolean(isLivePage && state.liveData && liveConnection?.weeklyEmail);
+const weeklyListed = () => weeklyReachable() && Boolean(state.weekly.choice?.available || state.weekly.choice?.enabled);
+function weeklyHtml() {
+  const { choice, loading, saving, error } = state.weekly;
+  if (saving) return '<p class="ask-working"><span class="spinner" aria-hidden="true"></span>Saving your choice…</p>';
+  if (loading) return '<p class="ask-working"><span class="spinner" aria-hidden="true"></span>Checking your weekly email…</p>';
+  const failed = error ? `<p class="form-error" role="alert">${esc(error)}</p>` : '';
+  const button = (action, label, kind = '') => `<div class="button-row"><button type="button" class="button ${kind}" data-action="${action}">${label}</button></div>`;
+  if (!choice) return `${failed}${button('weekly-retry', 'Try again')}`;
+  const hasPlan = state.liveData?.billing?.hasAccess;
+  if (choice.enabled) {
+    const email = state.liveData?.profile?.user?.email;
+    const paused = !hasPlan ? 'It isn’t being sent right now, because your household has no active Averlen plan.' : !choice.available ? 'It isn’t being sent right now.' : '';
+    return `<p><strong>The weekly email is on.</strong> ${paused || `It arrives on Wednesday mornings${choice.timeZone ? ` (${esc(clockName(choice.timeZone))})` : ''}${email ? `, at ${esc(email)}` : ''}.`}</p>${paused ? '' : '<p class="note">No email is sent for a week with no transactions, or when a bank hasn’t updated in time.</p>'}${failed}${button('weekly-off', 'Turn off')}`;
+  }
+  if (!choice.available) return `<p>The weekly email is off. It isn’t available right now.</p>${failed}`;
+  if (!hasPlan) return `<p>The weekly email is off. It needs an active Averlen plan.</p>${failed}`;
+  if (choice.noticeVersion !== WEEKLY_NOTICE_VERSION) return `<p>Reload to see how the weekly email works now.</p>${failed}${button('reload-page', 'Reload')}`;
+  return `<div class="weekly-notice">${WEEKLY_NOTICE_HTML}</div>${failed}${button('weekly-on', 'Turn on weekly email', 'primary')}`;
+}
+function redrawWeekly() {
+  const body = dialog.open && dialog.querySelector('#weekly-email');
+  if (body) {
+    const focused = body.contains(document.activeElement);
+    setAskHtml(body, weeklyHtml());
+    if (focused && !body.contains(document.activeElement)) (body.querySelector('button') || body).focus({ preventScroll: true });
+  }
+  if (state.route === 'settings' && Boolean(document.querySelector('[data-action="weekly-email"]')) !== weeklyListed()) settings();
+}
+function openWeekly() {
+  openDialog('Weekly email', '<div id="weekly-email" role="status" aria-live="polite" tabindex="-1"></div>');
+  redrawWeekly();
+  void loadWeekly(); // another device or the unsubscribe link may have changed it
+}
+// Each read or change takes a new number, so an older reply never wins.
+async function loadWeekly() {
+  const w = state.weekly;
+  if (!weeklyReachable() || w.saving) return;
+  const seq = ++w.seq;
+  w.loading = !w.choice; w.error = ''; redrawWeekly();
+  try {
+    const choice = await liveConnection.weeklyEmail();
+    if (state.weekly === w && w.seq === seq) w.choice = choice;
+  } catch (error) { if (w.seq === seq) w.error = liveMessage(error); }
+  finally { if (state.weekly === w && w.seq === seq) { w.loading = false; redrawWeekly(); } }
+}
+async function saveWeekly(on) {
+  const w = state.weekly;
+  if (!weeklyReachable() || w.saving) return;
+  const seq = ++w.seq;
+  Object.assign(w, { saving: true, loading: false, error: '' }); redrawWeekly();
+  let failure = '';
+  try { w.choice = await liveConnection.weeklyEmail(on ? WEEKLY_NOTICE_VERSION : null); }
+  catch (error) {
+    failure = liveMessage(error);
+    // The reply may have been lost after the save, so read what was saved.
+    try { w.choice = await liveConnection.weeklyEmail(); } catch { w.choice = null; }
+    if (w.choice?.enabled === on) failure = '';
+  }
+  if (state.weekly !== w || w.seq !== seq) return;
+  Object.assign(w, { saving: false, error: failure }); redrawWeekly();
+}
 async function submitQuestion() {
   expireConversation();
   const a = state.ask, connection = liveConnection, data = state.liveData;
@@ -1013,7 +1081,7 @@ function home() {
 function activity() {
   const visit = state.visit;
   const back = visit ? `<a href="#${visit.source}" class="text-button">← Back to ${visit.source === 'trends' ? 'Trends' : 'Home'}</a>` : '';
-  main.innerHTML = `<div class="activity-scope">${back}<button class="text-button" id="search-dates"></button><button class="text-button" id="activity-hidden" hidden></button>${visit ? '<button class="text-button" id="exit-visit">Clear filters</button>' : ''}</div><div class="filters"><div class="search-wrap">${icon('search')}<label class="sr-only" for="search">Search transactions</label><input id="search" type="search" placeholder="Search transactions…" value="${esc(state.query)}" autocomplete="off"></div><label class="sr-only" for="category-filter">Category</label><select id="category-filter"><option value="">All categories</option>${categories.map(cat => `<option value="${esc(cat.id)}" ${state.category === cat.id ? 'selected' : ''}>${esc(cat.name)}</option>`).join('')}</select><label class="sr-only" for="type-filter">Transaction type</label><select id="type-filter"><option value="">All activity</option><option value="spending" ${state.type === 'spending' ? 'selected' : ''}>Spending</option><option value="income" ${state.type === 'income' ? 'selected' : ''}>Income</option><option value="transfers" ${state.type === 'transfers' ? 'selected' : ''}>Transfers</option></select></div><section class="card activity"><p class="result-count" id="result-count" role="status"></p><div class="table-header"><span>Transaction</span><span>Category</span><span class="right">Amount</span></div><div id="activity-rows"></div></section>`;
+  main.innerHTML = `<div class="activity-scope">${back}<button class="text-button" id="search-dates"></button><button class="text-button" id="activity-hidden" hidden></button>${visit ? '<button class="text-button" id="exit-visit">Clear filters</button>' : ''}</div><div class="filters"><div class="search-wrap">${icon('search')}<label class="sr-only" for="search">Search transactions</label><input id="search" type="search" placeholder="Search transactions…" value="${esc(state.query)}" autocomplete="off"></div><label class="sr-only" for="category-filter">Category</label><select id="category-filter"><option value="">All categories</option>${categories.map(cat => `<option value="${esc(cat.id)}" ${state.category === cat.id ? 'selected' : ''}>${esc(cat.name)}</option>`).join('')}</select><label class="sr-only" for="type-filter">Transaction type</label><select id="type-filter"><option value="">All activity</option><option value="spending" ${state.type === 'spending' ? 'selected' : ''}>Spending</option><option value="income" ${state.type === 'income' ? 'selected' : ''}>Income</option><option value="transfers" ${state.type === 'transfers' ? 'selected' : ''}>Transfers</option></select></div><section class="card activity"><p class="result-count" id="result-count" role="status"></p><div class="table-header"><span>Transaction</span><span>Category</span><span class="right">Amount</span></div><div id="activity-rows"></div></section>${visit?.week ? '<p class="note" id="week-note">Everyday spending and regular bills together, as in your weekly email. Charges that posted after it was sent are here too, so this can differ a little.</p>' : ''}`;
   document.querySelector('#exit-visit')?.addEventListener('click', clearActivity);
   document.querySelector('#search-dates').addEventListener('click', () => { state.allDates = !state.allDates; activityRows(); });
   document.querySelector('#activity-hidden').addEventListener('click', () => { if (visit) visit.includeHidden = !visit.includeHidden; activityRows(); });
@@ -1031,7 +1099,7 @@ function clearActivity() {
 function activityRows() {
   const { matches: data, hidden, transfers } = activityMatches(rows, state);
   const { visit, allDates } = state;
-  const period = periodName(visit?.month || state.month, visit?.cutoff ?? 31);
+  const period = visit?.week ? weekName(visit.week) : periodName(visit?.month || state.month, visit?.cutoff ?? 31);
   document.querySelector('#month').hidden = !!visit || allDates;
   document.querySelector('#search-dates').hidden = !!visit?.planIDs;
   document.querySelector('#search-dates').textContent = allDates ? `Return to ${period}` : 'Search all dates';
@@ -1041,8 +1109,10 @@ function activityRows() {
   const total = totals(data);
   const only = flow => data.length > 0 && data.every(tx => flowOf(tx) === flow);
   const amount = state.type === 'transfers' ? '' : only('excluded') ? ' · Not counted in spending' : state.type === 'income' || only('income') ? ` · ${exactMoney(total.income)} income` : ` · ${exactMoney(total.spending)} spent`;
-  const scope = visit?.planIDs ? ' · Subscription charges' : visit?.source === 'trends' ? (visit.includeHidden ? ' · Including hidden charges' : ' · Counted in Trends') : '';
+  const scope = visit?.planIDs ? ' · Subscription charges' : visit?.source === 'trends' || visit?.week ? (visit.includeHidden ? ' · Including hidden charges' : ' · Counted in Trends') : '';
   document.querySelector('#result-count').textContent = `${data.length} ${state.liveData ? '' : 'sample '}transaction${data.length === 1 ? '' : 's'}${amount} · ${allDates ? 'All dates' : period}${scope}${transfers ? ` · ${transfers} transfer${transfers === 1 ? '' : 's'} hidden` : ''}`;
+  const weekNote = document.querySelector('#week-note');
+  if (weekNote) weekNote.hidden = Boolean(allDates || state.query || state.category || state.type !== 'spending');
   const groups = new Map();
   for (const tx of data) {
     if (!groups.has(tx.date)) groups.set(tx.date,[]);
@@ -2151,7 +2221,7 @@ function settings() {
 <div class="settings-columns"><div class="settings-column"><div class="section-label">PROFILE &amp; APPEARANCE</div><section class="card settings-card">${setting('profile', 'family', 'Profile name', 'Change the name your household sees')}${settingsRow(state.theme === 'light' ? 'moon' : 'sun', 'Appearance', `${state.theme === 'light' ? 'Light' : 'Dark'} · choose how Averlen looks in this browser`, 'data-theme-action')}</section>
 <div class="section-label">HOUSEHOLD</div><section class="card settings-card">${settingsRow('family', 'Household', live ? `${profile.members.length} member${profile.members.length === 1 ? '' : 's'} · ${profile.household.is_owner ? profile.members.length > 1 ? 'see who’s in it or remove someone' : 'invite your partner' : 'see who’s in it or leave'}` : 'Sample account · solo household', 'data-action="household"')}</section>
 <div class="section-label">MONEY &amp; DATA</div><section class="card settings-card">${settingsRow('bank', 'Connected banks', live?.banksToSignIn.some(bank => bank.canManage) ? `${esc(live.banksToSignIn.find(bank => bank.canManage).name)} needs you to sign in again` : live && live.banksUnavailable ? 'Balances couldn’t load right now · see or disconnect your banks' : live && !live.billing.hasAccess ? 'See or disconnect your banks' : banks.length ? `${banks.length} connected · ${esc(banks.slice(0, 2).join(', '))}${banks.length > 2 ? '…' : ''}` : 'No banks connected', 'data-action="banks-info"')}${setting('deleted', 'repeat', 'Recently Deleted', 'Restore a transaction or delete it forever')}${settingsRow('arrowOut', 'Export your data', 'Download a portable copy of your saved records', 'data-action="manage-account"')}${live ? '' : settingsRow('repeat', 'Reset sample changes', 'Restore the original transactions, accounts, and plans', 'data-action="reset-sample"')}</section>
-<div class="section-label account-label">ACCOUNT &amp; PRIVACY</div><section class="card settings-card">${settingsRow('shield', 'Saved data & account', 'Review your plan and saved data', 'data-action="manage-account"')}${askChoiceListed() ? settingsRow('spark', 'AI questions', 'See whether they’re on, or turn them off', 'data-action="ai-questions"') : ''}</section>
+<div class="section-label account-label">ACCOUNT &amp; PRIVACY</div><section class="card settings-card">${settingsRow('shield', 'Saved data & account', 'Review your plan and saved data', 'data-action="manage-account"')}${askChoiceListed() ? settingsRow('spark', 'AI questions', 'See whether they’re on, or turn them off', 'data-action="ai-questions"') : ''}${weeklyListed() ? settingsRow('calendar', 'Weekly email', 'Your week’s spending, sent on Wednesday mornings', 'data-action="weekly-email"') : ''}</section>
 </div>
 <div class="settings-column"><div class="section-label transaction-label">TRANSACTIONS</div><section class="card settings-card">
 ${setting('categories', 'activity', 'Categories', 'Add categories or edit their names and colors')}
@@ -2652,6 +2722,7 @@ function clearLiveRecords() {
   state.comingUpTab = 'upcoming';
   clearTimeout(conversationTimer);
   state.ask = freshAsk();
+  state.weekly = freshWeekly();
   main.replaceChildren();
   announce('');
   document.querySelector('#dialog-title').textContent = '';
@@ -2689,7 +2760,7 @@ export function attachLiveConnection(configuration, factory, message) {
         document.querySelector('.profile small').textContent = data.profile.household.name || 'Household';
         // Read the AI choice once signed in, so Settings can offer turning it
         // off even when the question box isn't shown.
-        queueMicrotask(() => { if (state.ask.consent === 'unknown') void loadAskConsent({ quiet: true }); });
+        queueMicrotask(() => { if (state.ask.consent === 'unknown') void loadAskConsent({ quiet: true }); if (!state.weekly.seq) void loadWeekly(); });
       }
       updateMonths();
       document.querySelector('.preview-banner>span').textContent = state.session ? 'Saved records · Web access' : 'Averlen for the web';
@@ -2823,6 +2894,7 @@ document.addEventListener('click', event => {
       'reload-live': () => { void liveConnection?.refresh(); },
       'ask-open': openAsk,
       'ai-questions': openAiChoice,
+      'weekly-email': openWeekly, 'weekly-on': () => { void saveWeekly(true); }, 'weekly-off': () => { void saveWeekly(false); }, 'weekly-retry': () => { void loadWeekly(); }, 'reload-page': () => location.reload(),
       'ask-off-anyway': () => { void turnOffAskAnyway(); },
       'open-settings': () => navigate('settings'),
       logout: () => { if (isLivePage) { void liveSignOut(); return; } resetSample(); state.session = false; state.pendingRoute = null; state.deletedPreview = false; location.href = '../'; },
@@ -2946,7 +3018,16 @@ document.addEventListener('input', event => { if (event.target.id === 'ask-input
     if (edit) edit.disabled = Boolean(state.ask.draft);
     touchConversation(state.ask); } });
 function route(sessionChanged = false) {
-  const destination = location.hash.slice(1);
+  let destination = location.hash.slice(1);
+  // The weekly email's button. The address keeps the week until someone is
+  // signed in and their records are here to show.
+  const week = weekFromHash(destination);
+  if (week && !state.session) destination = 'activity';
+  else if (week && !state.liveData?.recordsUnavailable) {
+    Object.assign(state, { visit: { source: 'home', week, includeHidden: false }, allDates: false, query: '', category: '', type: 'spending' });
+    history.replaceState(null, '', '#activity');
+    destination = 'activity';
+  }
   if (destination === 'main' && !sessionChanged) { main.focus(); return; }
   if (destination !== 'trends' && !(destination === 'activity' && state.visit?.source === 'trends')) state.trendAnchor = null;
   if (state.route === 'activity' && destination !== 'activity') {
@@ -2960,6 +3041,7 @@ function route(sessionChanged = false) {
   render();
   // Opening Settings reads the AI choice again: another device may have changed it.
   if (state.route === 'settings' && askChoiceReachable()) void loadAskConsent({ quiet: true });
+  if (state.route === 'settings') void loadWeekly();
   main.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }

@@ -1,7 +1,7 @@
-import { mergeLoanEdits } from '../preview/planning.js?v=08958c1e5c';
-import { MAX_HISTORY } from '../preview/conversation.js?v=08958c1e5c';
-import { createIdleGuard } from './idle.js?v=08958c1e5c';
-import { normalizeSnapshot, normalizeBankAccounts, accountsTurnedOff, canSwitchAccounts, applyConfirmedChanges } from './data.js?v=08958c1e5c';
+import { mergeLoanEdits } from '../preview/planning.js?v=6d6ba55725';
+import { MAX_HISTORY } from '../preview/conversation.js?v=6d6ba55725';
+import { createIdleGuard } from './idle.js?v=6d6ba55725';
+import { normalizeSnapshot, normalizeBankAccounts, accountsTurnedOff, canSwitchAccounts, applyConfirmedChanges } from './data.js?v=6d6ba55725';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -74,6 +74,11 @@ export function safeMessage(error) {
     ACCOUNT_DELETION_FINALIZING: 'Your previous account deletion is still finishing. Try again shortly.',
     REAUTH_REQUIRED: 'Please confirm your identity again before continuing.',
     WEB_NOT_READY: 'Web sign-in is being prepared. You can explore the sample preview for now.',
+    WEEKLY_EMAIL_OFF: 'The weekly email isn’t available right now.',
+    WEEKLY_EMAIL_FAILED: 'The weekly email setting couldn’t be loaded or saved. Please try again.',
+    WEEKLY_EMAIL_PLAN: 'The weekly email needs an active Averlen plan. Manage your plan in the iPhone or iPad app.',
+    WEEKLY_EMAIL_NOTICE_CHANGED: 'This page is out of date. Reload it to see how the weekly email works now.',
+    INVALID_TIME_ZONE: 'Averlen couldn’t read this device’s time zone, which it needs to know when to send the email.',
     AI_QUESTIONS_OFF: 'Questions aren’t available right now. Please try again later.',
     INVALID_QUESTION: 'Ask a question of up to 300 characters.',
     MONTHLY_QUESTION_LIMIT: 'You’ve used this month’s questions. They’ll be back on the 1st.',
@@ -143,6 +148,13 @@ const consentResult = result => ({
   roster: typeof result.roster === 'string' ? result.roster : '', decision: typeof result.decision === 'string' ? result.decision : '',
   // Changes whenever anyone's choice or the members change; '' unless on.
   revision: typeof result.revision === 'string' ? result.revision : '',
+  noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '',
+});
+
+// The person's own weekly email choice.
+const weeklyResult = result => ({
+  available: result.available === true, enabled: result.enabled === true,
+  timeZone: typeof result.time_zone === 'string' ? result.time_zone.slice(0, 64) : '',
   noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '',
 });
 
@@ -460,6 +472,30 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
         agreed: agreed === true, ...(snapshot ? { household_id: snapshot.householdId } : {}), ...(agreed === true ? { notice_version: noticeVersion, roster, decision } : {}),
       } });
       return consentResult(result);
+    },
+    // The weekly email, for this person only. noticeVersion: turn it on, for
+    // the wording the page showed; null: turn it off; nothing: just read it.
+    async weeklyEmail(noticeVersion) {
+      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      const householdId = snapshot.householdId;
+      let options = {};
+      if (noticeVersion === null) options = { method: 'POST', body: { enabled: false } };
+      else if (noticeVersion) {
+        let timeZone = '';
+        try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* refused below */ }
+        if (!timeZone) throw new ConnectionError('INVALID_TIME_ZONE');
+        options = { method: 'POST', body: { enabled: true, time_zone: timeZone, notice_version: noticeVersion } };
+      }
+      let result;
+      try { result = await request('/api/weekly-email', options); }
+      catch (error) {
+        // A server without this route answers a bare 404: not an account problem.
+        if (error.status === 404 && !error.fromAverlen) throw new ConnectionError('WEEKLY_EMAIL_OFF', 404);
+        if (error.code === 'SUBSCRIPTION_REQUIRED') throw new ConnectionError('WEEKLY_EMAIL_PLAN', error.status);
+        throw error;
+      }
+      if (String(result.household_id || '').toLowerCase() !== String(householdId).toLowerCase()) throw new ConnectionError('HOUSEHOLD_CHANGED');
+      return weeklyResult(result);
     },
     provider() { return auth.provider(auth.currentUser()); },
     async saveSettings(expected, { name, changes }) {
