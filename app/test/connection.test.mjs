@@ -250,6 +250,24 @@ test('the AI choice is read and saved separately, before any question text is se
   assert.ok(!server.requests.some(row => row.path === '/api/ask'), 'no question was sent');
   connection.dispose();
 });
+test('the weekly email choice is this person\'s own, and turning it on carries the wording shown', async () => {
+  const data = fixture(), sent = [], household_id = data.profile.household.id;
+  let reply = null;
+  data.weeklyEmail = request => { if (request) sent.push(request); return reply || { status: 200, body: { available: true, enabled: request?.enabled === true, time_zone: request?.time_zone ?? null, notice_version: 'weekly-email-v1', household_id } }; };
+  const { connection } = await setup(data);
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  assert.deepEqual(await connection.weeklyEmail(), { available: true, enabled: false, timeZone: '', noticeVersion: 'weekly-email-v1' });
+  assert.deepEqual(await connection.weeklyEmail('weekly-email-v1'), { available: true, enabled: true, timeZone, noticeVersion: 'weekly-email-v1' });
+  assert.equal((await connection.weeklyEmail(null)).enabled, false);
+  assert.deepEqual(sent, [{ enabled: true, time_zone: timeZone, notice_version: 'weekly-email-v1' }, { enabled: false }]);
+  reply = { status: 200, body: { available: true, enabled: true, household_id: 'someone-else' } };
+  await assert.rejects(connection.weeklyEmail(), { code: 'HOUSEHOLD_CHANGED' });
+  reply = { status: 404, text: 'Cannot GET /api/weekly-email' };
+  await assert.rejects(connection.weeklyEmail(), { code: 'WEEKLY_EMAIL_OFF' });
+  reply = { status: 402, body: { error: 'x', code: 'SUBSCRIPTION_REQUIRED' } };
+  await assert.rejects(connection.weeklyEmail('weekly-email-v1'), { code: 'WEEKLY_EMAIL_PLAN' });
+  connection.dispose();
+});
 test('a question stopped partway says whether anything was already sent', async () => {
   for (const sent of [true, false]) {
     const data = fixture();

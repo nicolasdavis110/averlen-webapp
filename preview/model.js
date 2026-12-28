@@ -1,4 +1,4 @@
-import { transactions as specs } from './demo.js?v=08958c1e5c';
+import { transactions as specs } from './demo.js?v=6d6ba55725';
 
 // This preview is intentionally isolated from authentication, storage, and APIs.
 export const categories = [
@@ -375,11 +375,12 @@ export function activityMatches(rows, { month, category, type, query, visit, all
       Boolean(typedAmount && amount.includes(typedAmount));
   };
   const chosen = visit?.month || month, cutoff = visit?.cutoff ?? 31;
+  const inPeriod = date => visit?.week ? date >= visit.week.from && date <= visit.week.to : date.slice(0, 7) === chosen && Number(date.slice(8)) <= cutoff;
   const transfer = type === 'transfers' || categories.find(c => c.id === category)?.transfer === true;
   let hidden = 0, transfers = 0;
   const matches = rows.filter(tx => {
     if (visit?.planIDs && !visit.planIDs.has(tx.id)) return false;
-    if (tx.deleted || (!allDates && (tx.date.slice(0, 7) !== chosen || Number(tx.date.slice(8)) > cutoff))) return false;
+    if (tx.deleted || (!allDates && !inPeriod(tx.date))) return false;
     if (category && tx.category !== category) return false;
     if (needle && !found(tx)) return false;
     if (!transfer && tx.transfer) { transfers++; return false; }
@@ -387,7 +388,8 @@ export function activityMatches(rows, { month, category, type, query, visit, all
     if (type === 'transfers' && !tx.transfer) return false;
     if (type === 'income' && flow !== 'income') return false;
     if (type === 'spending' && !['spending','refund'].includes(flow)) return false;
-    if (visit?.source === 'trends' && tx.trendExcluded) {
+    // The weekly email leaves these out too, so its week adds up the same here.
+    if ((visit?.source === 'trends' || visit?.week) && tx.trendExcluded) {
       hidden++;
       if (!visit.includeHidden) return false;
     }

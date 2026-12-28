@@ -120,6 +120,21 @@ if (householdMode) {
   };
   data.householdDelete = async () => { own.pending_invites = []; own.pending_invite_count = 0; return { status: 200, body: { message: 'Invite revoked.' } }; };
 }
+// Weekly email: ?weekly=off|on start there; fail: saving fails; lost: the reply
+// is lost after the save; paused: on, but not offered here any more; lapsed: on
+// with no plan; stale: newer wording on the server. Without it: no Settings row.
+const weeklyMode = new URLSearchParams(location.search).get('weekly');
+if (weeklyMode) {
+  let enabled = ['on', 'paused', 'lapsed'].includes(weeklyMode), time_zone = enabled ? 'America/Los_Angeles' : null;
+  if (weeklyMode === 'lapsed') Object.assign(data.billing, { has_access: false, status: 'expired' });
+  data.weeklyEmail = async request => {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    if (request && weeklyMode === 'fail') return { status: 500, body: { error: 'x', code: 'WEEKLY_EMAIL_FAILED' } };
+    if (request) { enabled = request.enabled; time_zone = request.time_zone ?? time_zone; }
+    if (request && weeklyMode === 'lost') return { lost: true };
+    return { status: 200, body: { available: weeklyMode !== 'paused', enabled, time_zone, notice_version: weeklyMode === 'stale' ? 'weekly-email-v2' : 'weekly-email-v1', household_id: data.profile.household.id } };
+  };
+}
 const auth = fakeAuth(), server = fakeServer(data);
 // Question bar stand-in: ?ask=cap, ?ask=off, ?ask=fail or ?ask=slow show those
 // states; ?ask=consent starts with AI questions not turned on yet;
