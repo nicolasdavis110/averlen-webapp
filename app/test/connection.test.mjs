@@ -250,6 +250,24 @@ test('the AI choice is read and saved separately, before any question text is se
   assert.ok(!server.requests.some(row => row.path === '/api/ask'), 'no question was sent');
   connection.dispose();
 });
+test('transactions a bank took back are listed and kept for this household only', async () => {
+  const data = fixture(), kept = [], household_id = data.profile.household.id;
+  let reply = null;
+  data.withdrawn = keep => { if (keep) kept.push(keep); return reply || { status: 200, body: { ids: keep ? ['b'] : ['a', 'b'], household_id } }; };
+  const { connection } = await setup(data);
+  assert.deepEqual(await connection.withdrawn(), ['a', 'b']);
+  assert.deepEqual(await connection.withdrawn('a'), ['b']);
+  assert.deepEqual(kept, ['a']);
+  reply = { status: 200, body: { ids: ['c'], household_id: 'someone-else' } };
+  await assert.rejects(connection.withdrawn(), { code: 'HOUSEHOLD_CHANGED' });
+  reply = { status: 200, body: { household_id } };
+  await assert.rejects(connection.withdrawn(), { code: 'INVALID_RESPONSE' });
+  // A server from before this list has nothing to show, but a choice must not look saved.
+  reply = { status: 404, text: 'Cannot GET /api/withdrawn' };
+  assert.deepEqual(await connection.withdrawn(), []);
+  await assert.rejects(connection.withdrawn('a'));
+  connection.dispose();
+});
 test('the weekly email choice is this person\'s own, and turning it on carries the wording shown', async () => {
   const data = fixture(), sent = [], household_id = data.profile.household.id;
   let reply = null;

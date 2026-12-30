@@ -1,14 +1,14 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=4f0402a7eb';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, wellRecorded, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=4f0402a7eb';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=4f0402a7eb';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=4f0402a7eb';
-import { monthReport, reportMonth, reportCardMonth } from './report.js?v=4f0402a7eb';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=4f0402a7eb';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=4f0402a7eb';
-import { WEEKLY_NOTICE_VERSION, WEEKLY_NOTICE_HTML, weekFromHash, weekName, clockName } from './weekly-email.js?v=4f0402a7eb';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=4f0402a7eb';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=ab73aecccd';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, wellRecorded, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=ab73aecccd';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=ab73aecccd';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=ab73aecccd';
+import { monthReport, reportMonth, reportCardMonth } from './report.js?v=ab73aecccd';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=ab73aecccd';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=ab73aecccd';
+import { WEEKLY_NOTICE_VERSION, WEEKLY_NOTICE_HTML, weekFromHash, weekName, clockName } from './weekly-email.js?v=ab73aecccd';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=ab73aecccd';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=4f0402a7eb';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=ab73aecccd';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -123,8 +123,10 @@ const months = [...new Set(rows.map(tx => tx.date.slice(0, 7)))].sort().reverse(
 const freshAsk = () => ({ turns: [], expires: 0, draft: '', question: '', answer: '', laid: null, details: [], context: '', editQuestion: '', nextStep: '', outcome: '', warnings: [], error: '', notice: '', stopped: '', busy: false, saving: false, capped: false, resetsAt: '', off: false, consent: 'unknown', checked: false, available: false, roster: '', decision: '', revision: '', savedOn: false, seq: 0, focus: '' });
 // The weekly email choice. choice: the server's last answer, null until it comes.
 const freshWeekly = () => ({ choice: null, loading: false, saving: false, error: '', seq: 0 });
+// Transactions a bank took back, waiting for this person to keep or remove them.
+const freshWithdrawn = () => ({ ids: [], seq: 0 });
 const resetDashboard = () => ({ visit: null, allDates: false, historyRange: null, compareAverage: false, trendAnchor: null, driver: null });
-const state = { ...resetDashboard(), ask: freshAsk(), weekly: freshWeekly(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
+const state = { ...resetDashboard(), ask: freshAsk(), weekly: freshWeekly(), withdrawn: freshWithdrawn(), route: 'login', session: !isLivePage, liveData: null, phase: 'signed-out', liveError: null, liveDeleted: false, month: currentMonth, query: '', category: '', type: '', ...samplePlanning(), deletedPreview: false, theme: savedTheme() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') };
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#detail');
 const catFor = id => categories.find(cat => cat.id === id) || { name: 'Uncategorized', color: '#6C6E73', icon: 'bag' };
@@ -375,7 +377,7 @@ function updateSaveControls() {
   }
   const selectors = ['[data-plan-edit]', '[data-plan-tx]', '[data-setting]', '[data-edit-loan]', '[data-add-loan]',
     '[data-action="debt"]', '[data-action="retirement"]', '[data-action="income-edit"]',
-    '[data-remove-member]', '[data-action="delete-account"]'];
+    '[data-remove-member]', '[data-action="delete-account"]', '[data-withdrawn-keep]', '[data-withdrawn-remove]'];
   for (const button of document.querySelectorAll(selectors.join(','))) {
     if (!button.disabled) { button.disabled = true; button.dataset.waitForSave = ''; }
   }
@@ -1058,7 +1060,7 @@ function home() {
     <small>${story.offset ? `${esc(story.offset.name)} ${direction(story.offset.delta)} ${money(Math.abs(story.offset.delta))} over the same period.` :
       Math.abs(rest) >= 100 ? `Everything else was ${money(Math.abs(rest))} ${rest > 0 ? 'higher' : 'lower'} combined.` : `${money(story.current)} vs ${money(story.previous)} last month`}</small></span><span aria-hidden="true">›</span></button>` : '';
   const allocation = categoryTotals(data);
-  main.innerHTML = `${monthlyReportCard()}<div class="home-layout${story ? '' : ' no-attention'}${allocation.length < 5 ? ' compact-breakdown' : ''}">
+  main.innerHTML = `${withdrawnCard()}${monthlyReportCard()}<div class="home-layout${story ? '' : ' no-attention'}${allocation.length < 5 ? ' compact-breakdown' : ''}">
     <section class="card home-overview">
       <div class="overview-heading"><div class="overline">Spent in ${longMonth(state.month)}</div><span class="period-tag">${state.month === currentMonth ? 'Month to date' : monthLabel(state.month)}</span></div>
       <div class="hero-number">${money(sum.spending)}</div>
@@ -2079,6 +2081,7 @@ function editSettings(section) {
       if (!saved || !live) return;
       if (dialog.open && form.isConnected) dialog.close();
       refreshEditedRecords(live, section);
+      if (section === 'deleted') void loadWithdrawn(); // a restored one may need a decision again
     };
     return form;
   }
@@ -2714,6 +2717,80 @@ function monthlyReportCard() {
   return `<button class="card home-report" data-action="last-month-report"><span class="insight-icon">${icon('calendar')}</span><span><small>Your ${longMonth(month)} report</small><strong>${esc(title)}</strong><small>${note}</small></span><span class="chevron" aria-hidden="true">›</span></button>`;
 }
 
+// Transactions a bank sent and later took back. Averlen keeps them, because
+// banks do this to real purchases too, and the person who connected the bank
+// decides. Remove is an ordinary delete to Recently Deleted.
+const withdrawnRows = () => state.withdrawn.ids.map(id => rows.find(row => row.id === id)).filter(Boolean);
+function withdrawnCard() {
+  const count = withdrawnRows().length;
+  if (!count) return '';
+  return `<button class="card home-report" data-action="withdrawn"><span class="insight-icon">${icon('alert')}</span><span><small>Withdrawn by your bank</small><strong>${count === 1 ? '1 transaction to check' : `${count} transactions to check`}</strong><small>Still counted in your totals until you decide</small></span><span class="chevron" aria-hidden="true">›</span></button>`;
+}
+function withdrawnHtml() {
+  const list = withdrawnRows();
+  if (!list.length) return '<p>Nothing left to check.</p>';
+  const editable = canEditPlan();
+  return `<p>Your bank sent these to Averlen, then took them back. That can happen to real purchases, so they still count in your totals. Compare them with your bank’s own app.</p>
+    <p class="note">${editable ? 'Removed transactions stay in Recently Deleted, in Settings, for 30 days.' : 'An active plan is needed to keep or remove these. Manage or restore your plan in the iPhone or iPad app.'}</p>
+    ${list.map(tx => `<div class="withdrawn-row">${catIcon(catFor(tx.category), tx.logo)}<span><span class="merchant">${esc(tx.merchant)}</span><small>${fullDate(tx.date)} · ${esc(catFor(tx.category).name)}</small></span><strong>${tx.income ? '+' : ''}${exactMoney(tx.cents)}</strong>
+      ${editable ? `<span class="withdrawn-actions"><button class="button small" data-withdrawn-keep="${esc(tx.id)}" aria-label="Keep ${esc(tx.merchant)}, ${exactMoney(tx.cents)}">Keep</button><button class="button small" data-withdrawn-remove="${esc(tx.id)}" aria-label="Remove ${esc(tx.merchant)}, ${exactMoney(tx.cents)}">Remove</button></span>` : ''}</div>`).join('')}`;
+}
+function showWithdrawn() {
+  openDialog('Withdrawn by your bank', `<div id="withdrawn-list" tabindex="-1">${withdrawnHtml()}</div>`);
+  void loadWithdrawn(); // another device may have decided meanwhile
+}
+function redrawWithdrawn() {
+  const body = dialog.open && dialog.querySelector('#withdrawn-list');
+  if (body) {
+    const focused = body.contains(document.activeElement) || document.activeElement === document.body;
+    body.innerHTML = withdrawnHtml();
+    if (focused) (body.querySelector('button') || body).focus({ preventScroll: true });
+  }
+  updateSaveControls();
+}
+function setWithdrawn(ids) {
+  if (ids.join() === state.withdrawn.ids.join()) return;
+  state.withdrawn.ids = ids;
+  redrawWithdrawn();
+  if (state.route === 'home') home();
+}
+// Each read or change takes a new number, so an older reply never wins.
+async function loadWithdrawn() {
+  const w = state.withdrawn;
+  if (!isLivePage || !state.liveData || !liveConnection?.withdrawn) return;
+  const seq = ++w.seq;
+  try {
+    const ids = await liveConnection.withdrawn();
+    if (state.withdrawn === w && w.seq === seq) setWithdrawn(ids);
+  } catch { /* the card is only a reminder, and the next visit reads it again */ }
+}
+async function decideWithdrawn(id, keep) {
+  const live = state.liveData, w = state.withdrawn, tx = rows.find(row => row.id === id);
+  if (!live || !tx || savingChanges() || !canEditPlan()) return;
+  w.seq += 1;
+  saveFeedback('saving', `${keep ? 'Keeping' : 'Removing'} ${tx.merchant}…`);
+  const kept = ids => { saveFeedback('saved', `Kept ${tx.merchant}.`); setWithdrawn(ids); };
+  try {
+    if (keep) {
+      const ids = await liveConnection.withdrawn(id);
+      if (state.liveData === live) kept(ids);
+      return;
+    }
+    await liveConnection.saveSettings(live, { changes: { transactions: [await change('transactions', live.savedRows.get(id), null)] } });
+    if (state.liveData !== live) return;
+    refreshEditedRecords(live, 'deleted');
+    saveFeedback('saved', `Removed ${tx.merchant}. It’s in Recently Deleted for 30 days.`);
+    setWithdrawn(w.ids.filter(other => other !== id));
+  } catch (error) {
+    // The reply may have been lost after the save, so read what was saved.
+    const ids = keep ? await liveConnection.withdrawn().catch(() => null) : null;
+    if (state.liveData !== live) return;
+    if (ids && !ids.includes(id)) kept(ids);
+    else saveFeedback('error', error.code === 'REQUEST_BUSY' ? liveMessage(error) :
+      ids ? `Couldn’t keep ${tx.merchant}. Please try again.` : `Couldn’t confirm your choice for ${tx.merchant}. Reload to check what was saved.`);
+  }
+}
+
 function clearLiveRecords() {
   clearSaveNotice();
   Object.assign(state, resetDashboard());
@@ -2726,6 +2803,7 @@ function clearLiveRecords() {
   clearTimeout(conversationTimer);
   state.ask = freshAsk();
   state.weekly = freshWeekly();
+  state.withdrawn = freshWithdrawn();
   main.replaceChildren();
   announce('');
   document.querySelector('#dialog-title').textContent = '';
@@ -2763,7 +2841,7 @@ export function attachLiveConnection(configuration, factory, message) {
         document.querySelector('.profile small').textContent = data.profile.household.name || 'Household';
         // Read the AI choice once signed in, so Settings can offer turning it
         // off even when the question box isn't shown.
-        queueMicrotask(() => { if (state.ask.consent === 'unknown') void loadAskConsent({ quiet: true }); if (!state.weekly.seq) void loadWeekly(); });
+        queueMicrotask(() => { if (state.ask.consent === 'unknown') void loadAskConsent({ quiet: true }); if (!state.weekly.seq) void loadWeekly(); void loadWithdrawn(); });
       }
       updateMonths();
       document.querySelector('.preview-banner>span').textContent = state.session ? 'Saved records · Web access' : 'Averlen for the web';
@@ -2900,6 +2978,7 @@ document.addEventListener('click', event => {
       'weekly-email': openWeekly, 'weekly-on': () => { void saveWeekly(true); }, 'weekly-off': () => { void saveWeekly(false); }, 'weekly-retry': () => { void loadWeekly(); }, 'reload-page': () => location.reload(),
       'ask-off-anyway': () => { void turnOffAskAnyway(); },
       'open-settings': () => navigate('settings'),
+      withdrawn: showWithdrawn,
       logout: () => { if (isLivePage) { void liveSignOut(); return; } resetSample(); state.session = false; state.pendingRoute = null; state.deletedPreview = false; location.href = '../'; },
       'reset-sample': () => { if (isLivePage) { void liveConnection?.refresh(); return; } resetSample(); render(); announce('Sample changes reset.'); },
       'monthly-report': () => showMonthlyReport(), 'last-month-report': () => showMonthlyReport(reportCardMonth(today) || undefined), 'coming-up': () => showComingUp('upcoming'), subscriptions: showSubscriptions,
@@ -2977,6 +3056,8 @@ document.addEventListener('click', event => {
     dismissedChanges.clear();
     showComingUp('changes'); if (state.route === 'home') home(); announce('Dismissed findings restored.'); return;
   }
+  const withdrawnButton = event.target.closest('[data-withdrawn-keep],[data-withdrawn-remove]');
+  if (withdrawnButton) { void decideWithdrawn(withdrawnButton.dataset.withdrawnKeep || withdrawnButton.dataset.withdrawnRemove, withdrawnButton.hasAttribute('data-withdrawn-keep')); return; }
   const lens = event.target.closest('[data-lens]');
   if (lens) { state.lens = lens.dataset.lens; wealth(); }
   const category = event.target.closest('[data-category]');

@@ -112,6 +112,8 @@ export function normalizeSnapshot(profile, billing, payload) {
   // non-boolean is_deleted, still fail the whole snapshot: those mean the
   // response itself can't be trusted, not that one record is damaged.
   let skippedTransactions = 0;
+  // The saved rows behind `transactions`, for the version and fields a delete needs.
+  const savedRows = new Map();
   const transactions = rows(changes.transactions).filter(row => belongs(row, householdId) && !flag(row.is_deleted) && !purges.has(row.id)).flatMap(row => {
     let converted;
     try { converted = transactionFromRow(row); } catch (error) {
@@ -121,6 +123,7 @@ export function normalizeSnapshot(profile, billing, payload) {
     }
     if (converted.uncategorized) needsUncategorized = true;
     delete converted.uncategorized;
+    savedRows.set(row.id, row);
     return [converted];
   }).sort((a, b) => b.date.localeCompare(a.date));
   function transactionFromRow(row) {
@@ -166,7 +169,7 @@ export function normalizeSnapshot(profile, billing, payload) {
   }
   return {
     profile, billing: { hasAccess: billing.has_access === true, status: text(billing.status), expiresAt: billing.access_expires_at || null, isPurchaser: billing.is_purchaser === true ? true : billing.is_purchaser === false ? false : null, productId: text(billing.product_id), trialEndsAt: billing.trial_ends_at || null },
-    settings, transactions, skippedTransactions, categories, accounts, history: [...historyByDate.values()].sort((a, b) => a.date.localeCompare(b.date)), householdId,
+    settings, transactions, savedRows, skippedTransactions, categories, accounts, history: [...historyByDate.values()].sort((a, b) => a.date.localeCompare(b.date)), householdId,
     // Planning blobs are parsed by preview/planning.js, which rejects any
     // shape the app itself would not accept.
     plans: {
@@ -184,7 +187,7 @@ export function normalizeSnapshot(profile, billing, payload) {
 export function applyConfirmedChanges(snapshot, changes, versions) {
   const settings = { ...snapshot.settings };
   const plans = { ...snapshot.plans };
-  let { transactions, categories } = snapshot;
+  let { transactions, categories, savedRows } = snapshot;
   for (const [table, edits] of Object.entries(changes)) {
     if (!edits.length) continue;
     const byId = new Map(edits.map(edit => [edit.id, edit]));
@@ -193,10 +196,20 @@ export function applyConfirmedChanges(snapshot, changes, versions) {
     for (const edit of edits) {
       const version = versions.get(edit.id);
       if (table === 'transactions') {
-        // The only web transaction writes are purge and restore. The deleted
+        // The only web transaction writes are delete, purge and restore. The deleted
         // record already has a validated display row, including its signed amount.
+        if (edit.op === 'delete' && !edit.purge) {
+          const display = transactions.find(row => row.id === edit.id);
+          settings.transactions.unshift({ ...savedRows.get(edit.id), version, is_deleted: true, deleted_date: new Date().toISOString(),
+            display: { ...display, uncategorized: display.category === 'uncategorized' } });
+          transactions = transactions.filter(row => row !== display);
+          savedRows = new Map(savedRows);
+          savedRows.delete(edit.id);
+        }
         if (edit.op === 'upsert') {
-          const { uncategorized, ...restored } = previous.find(row => row.id === edit.id).display;
+          const { display, ...saved } = previous.find(row => row.id === edit.id);
+          const { uncategorized, ...restored } = display;
+          savedRows = new Map(savedRows).set(edit.id, { ...saved, ...edit.data, version });
           transactions = [...transactions, restored].sort((a,b) => b.date.localeCompare(a.date));
           if (uncategorized && !categories.some(c => c.id === 'uncategorized')) {
             categories = [...categories, uncategorizedCategory()];
@@ -234,7 +247,7 @@ export function applyConfirmedChanges(snapshot, changes, versions) {
       settings.transactions = settings.transactions.map(row => ({ ...row, display: updateFlags(row.display) }));
     }
   }
-  Object.assign(snapshot, { settings, plans, transactions, categories });
+  Object.assign(snapshot, { settings, plans, transactions, savedRows, categories });
 }
 
 // Balances from /get_balances (Plaid accounts/get, cached, no extra charge).

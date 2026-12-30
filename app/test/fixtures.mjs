@@ -102,6 +102,12 @@ export function fakeServer(data = fixture()) {
       if (reply.lost) throw new TypeError('Failed to fetch');
       return new Response(reply.text ?? JSON.stringify(reply.body), { status: reply.status });
     }
+    else if (path === '/api/withdrawn') {
+      const reply = data.withdrawn ? await data.withdrawn(options.method === 'POST' ? JSON.parse(options.body).id : null)
+        : { status: 200, body: { ids: [], household_id: data.profile.household.id } };
+      if (reply.lost) throw new TypeError('Failed to fetch');
+      return new Response(reply.text ?? JSON.stringify(reply.body), { status: reply.status });
+    }
     else if (path === '/api/ask/consent') {
       const request = options.method === 'POST' ? JSON.parse(options.body) : null;
       const reply = data.askConsent ? await data.askConsent(request)
