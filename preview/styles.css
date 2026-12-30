@@ -232,6 +232,15 @@ footer { padding: 0 40px 28px; max-width: 1392px; margin: auto; display: flex; j
 .coming-up-change-open strong { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .coming-up-change-open small { display: block; color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 4px; }
 .muted-button { color: var(--muted); margin-top: 6px; }
+/* Transactions a bank took back */
+.withdrawn-row { display: grid; grid-template-columns: 36px minmax(0,1fr) auto auto; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 14px 0; }
+.withdrawn-row .merchant { font-size: 14px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+#withdrawn-list .note { margin-block: 12px 18px; }
+.withdrawn-row small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.withdrawn-row strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+.withdrawn-actions { display: flex; gap: 8px; }
+.withdrawn-actions .button { min-height: 40px; }
+@media(max-width: 540px) { .withdrawn-actions { grid-column: 2 / -1; } }
 /* Subscriptions (recurringSection on iOS) */
 .home-subscriptions { grid-area: subs; width: 100%; text-align: left; color: var(--text); font: inherit; display: grid; grid-template-columns: 42px minmax(0,1fr) auto; gap: 14px; align-items: start; cursor: pointer; }
 .home-subscriptions:hover { border-color: var(--green); }

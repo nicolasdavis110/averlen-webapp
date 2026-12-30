@@ -135,6 +135,31 @@ if (weeklyMode) {
     return { status: 200, body: { available: weeklyMode !== 'paused', enabled, time_zone, agreed_version, notice_version: weeklyMode === 'stale' ? 'weekly-email-v3' : 'weekly-email-v2', household_id: data.profile.household.id } };
   };
 }
+// Withdrawn by your bank: ?withdrawn=on lists four; one: a single one; lapsed: no
+// plan; fail: keeping and removing fail; lost: the reply is lost after the save.
+const withdrawnMode = new URLSearchParams(location.search).get('withdrawn');
+if (withdrawnMode) {
+  const made = [['Madewell', 82.47], ['Amazon', 60.2], ['Amazon', 8.18], ['A <em>very</em> long merchant name that has to wrap on a phone screen', 1234.5]]
+    .slice(0, withdrawnMode === 'one' ? 1 : 4).map(([merchant_name, amount], i) => ({ ...data.payload.changes.transactions[0], id: `ffffffff-ffff-4fff-8fff-00000000000${i}`, merchant_name, amount,
+      date: new Date(Date.now() - (i + 1) * 86_400_000).toISOString(), version: 3, plaid_id: `qa-${i}`, source: 'plaid' }));
+  data.payload.changes.transactions.push(...made);
+  const decided = new Set(), waiting = () => made.filter(row => !row.is_deleted && !decided.has(row.id)).map(row => row.id);
+  if (withdrawnMode === 'lapsed') Object.assign(data.billing, { has_access: false, status: 'expired' });
+  data.withdrawn = async keep => {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    if (keep && withdrawnMode === 'fail') return { status: 500, body: { error: 'x', code: 'WITHDRAWN_FAILED' } };
+    if (keep) decided.add(keep);
+    return keep && withdrawnMode === 'lost' ? { lost: true } : { status: 200, body: { ids: waiting(), household_id: data.profile.household.id } };
+  };
+  data.settingsPush = async ({ changes: { transactions: [edit] } }) => {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    if (withdrawnMode === 'fail') return { accepted: [], rejected: [{ id: edit.id, reason: 'stale_version' }] };
+    const row = made.find(other => other.id === edit.id);
+    if (row.version !== edit.base_version) throw Error('Unexpected version');
+    row.version += 1; row.is_deleted = edit.op === 'delete'; row.deleted_date = row.is_deleted ? new Date().toISOString() : null;
+    return { accepted: [{ id: edit.id, op: edit.op, version: row.version }], rejected: [] };
+  };
+}
 const auth = fakeAuth(), server = fakeServer(data);
 // Question bar stand-in: ?ask=cap, ?ask=off, ?ask=fail or ?ask=slow show those
 // states; ?ask=consent starts with AI questions not turned on yet;

@@ -139,3 +139,26 @@ test('permanent deletion removes only the confirmed row, including repeat provid
     connection.dispose();
   }
 });
+
+test('a deleted transaction moves to Recently Deleted and can be restored without reloading', async () => {
+  const data = fixture(), sent = [];
+  Object.assign(data.payload.changes.transactions[0], { version: '7', category_id: null, plaid_id: 'bank-1', source: 'plaid', note: 'gift' });
+  data.settingsPush = ({ changes }) => { const [edit] = changes.transactions; sent.push(edit); return { accepted: [{ id: edit.id, op: edit.op, version: edit.base_version + 1 }], rejected: [] }; };
+  const auth = fakeAuth(), events = [];
+  const connection = createConnection({ auth, baseUrl: 'https://backend.example', fetchImpl: fakeServer(data).fetchImpl, deviceId: async () => 'device', onState: event => events.push(event) });
+  await connection.signIn('test@example.com', 'sample-password');
+  for (let i = 0; i < 200 && events.at(-1)?.phase !== 'ready'; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  const live = events.at(-1).data, shown = live.transactions.find(row => row.id === 'tx-1');
+  await connection.saveSettings(live, { changes: { transactions: [await change('transactions', live.savedRows.get('tx-1'), null)] } });
+  assert.deepEqual(sent, [{ id: 'tx-1', base_version: 7, op: 'delete' }]);
+  assert.deepEqual(live.transactions.map(row => row.id), ['tx-2']);
+  const [deleted] = live.settings.transactions;
+  assert.deepEqual([deleted.version, deleted.is_deleted, deleted.display.merchant], [8, true, 'Example market']);
+  await connection.saveSettings(live, { changes: { transactions: [await change('transactions', deleted, restoreData(deleted))] } });
+  assert.deepEqual([sent[1].base_version, sent[1].data.plaid_id, sent[1].data.note], [8, 'bank-1', 'gift']);
+  assert.deepEqual(live.transactions.find(row => row.id === 'tx-1'), shown);
+  assert.deepEqual(live.settings.transactions, []);
+  // Deleting it once more uses the newest version.
+  assert.equal((await change('transactions', live.savedRows.get('tx-1'), null)).base_version, 9);
+  connection.dispose();
+});

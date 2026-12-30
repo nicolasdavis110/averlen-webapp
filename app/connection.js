@@ -1,7 +1,7 @@
-import { mergeLoanEdits } from '../preview/planning.js?v=4f0402a7eb';
-import { MAX_HISTORY } from '../preview/conversation.js?v=4f0402a7eb';
-import { createIdleGuard } from './idle.js?v=4f0402a7eb';
-import { normalizeSnapshot, normalizeBankAccounts, accountsTurnedOff, canSwitchAccounts, applyConfirmedChanges } from './data.js?v=4f0402a7eb';
+import { mergeLoanEdits } from '../preview/planning.js?v=ab73aecccd';
+import { MAX_HISTORY } from '../preview/conversation.js?v=ab73aecccd';
+import { createIdleGuard } from './idle.js?v=ab73aecccd';
+import { normalizeSnapshot, normalizeBankAccounts, accountsTurnedOff, canSwitchAccounts, applyConfirmedChanges } from './data.js?v=ab73aecccd';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -498,6 +498,22 @@ export function createConnection({ auth, baseUrl, fetchImpl = fetch, deviceId, o
       }
       if (String(result.household_id || '').toLowerCase() !== String(householdId).toLowerCase()) throw new ConnectionError('HOUSEHOLD_CHANGED');
       return weeklyResult(result);
+    },
+    // Ids of the transactions this person's banks took back and they haven't
+    // decided about. keep: remember that they want this one.
+    async withdrawn(keep) {
+      if (!snapshot) throw new ConnectionError('SESSION_CHANGED');
+      const householdId = snapshot.householdId;
+      let result;
+      try { result = await request('/api/withdrawn', keep ? { method: 'POST', body: { id: keep } } : {}); }
+      catch (error) {
+        // A server without this route answers a bare 404: there is no list yet.
+        if (!keep && error.status === 404 && !error.fromAverlen) return [];
+        throw error;
+      }
+      if (String(result.household_id || '').toLowerCase() !== String(householdId).toLowerCase()) throw new ConnectionError('HOUSEHOLD_CHANGED');
+      if (!Array.isArray(result.ids)) throw new ConnectionError('INVALID_RESPONSE');
+      return result.ids.map(String);
     },
     provider() { return auth.provider(auth.currentUser()); },
     async saveSettings(expected, { name, changes }) {
