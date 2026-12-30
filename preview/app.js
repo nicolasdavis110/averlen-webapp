@@ -1,14 +1,14 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=6d6ba55725';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, wellRecorded, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=6d6ba55725';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=6d6ba55725';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=6d6ba55725';
-import { monthReport, reportMonth, reportCardMonth } from './report.js?v=6d6ba55725';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=6d6ba55725';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=6d6ba55725';
-import { WEEKLY_NOTICE_VERSION, WEEKLY_NOTICE_HTML, weekFromHash, weekName, clockName } from './weekly-email.js?v=6d6ba55725';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=6d6ba55725';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=4f0402a7eb';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, wellRecorded, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=4f0402a7eb';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=4f0402a7eb';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=4f0402a7eb';
+import { monthReport, reportMonth, reportCardMonth } from './report.js?v=4f0402a7eb';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=4f0402a7eb';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=4f0402a7eb';
+import { WEEKLY_NOTICE_VERSION, WEEKLY_NOTICE_HTML, weekFromHash, weekName, clockName } from './weekly-email.js?v=4f0402a7eb';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=4f0402a7eb';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=6d6ba55725';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=4f0402a7eb';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -927,7 +927,10 @@ function weeklyHtml() {
   if (choice.enabled) {
     const email = state.liveData?.profile?.user?.email;
     const paused = !hasPlan ? 'It isn’t being sent right now, because your household has no active Averlen plan.' : !choice.available ? 'It isn’t being sent right now.' : '';
-    return `<p><strong>The weekly email is on.</strong> ${paused || `It arrives on Wednesday mornings${choice.timeZone ? ` (${esc(clockName(choice.timeZone))})` : ''}${email ? `, at ${esc(email)}` : ''}.`}</p>${paused ? '' : '<p class="note">No email is sent for a week with no transactions, or when a bank hasn’t updated in time.</p>'}${failed}${button('weekly-off', 'Turn off')}`;
+    // On, but agreed to older wording: it keeps coming without the newer parts.
+    const newer = !paused && choice.agreedVersion && choice.agreedVersion !== WEEKLY_NOTICE_VERSION && choice.noticeVersion === WEEKLY_NOTICE_VERSION
+      ? `<div class="weekly-notice"><p><strong>The weekly email can now show more.</strong> Yours leaves out the month’s cash flow and large balance changes until you agree to this:</p>${WEEKLY_NOTICE_HTML}</div>` : '';
+    return `<p><strong>The weekly email is on.</strong> ${paused || `It arrives on Wednesday mornings${choice.timeZone ? ` (${esc(clockName(choice.timeZone))})` : ''}${email ? `, at ${esc(email)}` : ''}.`}</p>${paused ? '' : '<p class="note">No email is sent for a week with no transactions, or when a bank hasn’t updated in time.</p>'}${newer}${failed}${newer ? button('weekly-on', 'Add the new parts', 'primary') : ''}${button('weekly-off', 'Turn off')}`;
   }
   if (!choice.available) return `<p>The weekly email is off. It isn’t available right now.</p>${failed}`;
   if (!hasPlan) return `<p>The weekly email is off. It needs an active Averlen plan.</p>${failed}`;

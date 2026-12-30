@@ -127,7 +127,7 @@ to this household, or the person has it on. The notice is in
 `preview/weekly-email.js`; what it promises can't change without a new version
 on the server first. The email's button is `/#week-YYYY-MM-DD` (a Monday), which
 opens that week in Activity, after sign-in if needed, with the same filters the
-email uses. QA: `?weekly=off|on|fail|lost|paused|lapsed|stale`.
+email uses. QA: `?weekly=off|on|older|fail|lost|paused|lapsed|stale`.
 
 The local-only `app/test/qa.js` harness injects a fake Firebase adapter and
 synthetic server responses and refuses to run outside loopback hosts. It does
