@@ -98,7 +98,7 @@ export function fakeServer(data = fixture()) {
     else if (path === '/api/weekly-email') {
       const request = options.method === 'POST' ? JSON.parse(options.body) : null;
       const reply = data.weeklyEmail ? await data.weeklyEmail(request)
-        : { status: 200, body: { available: false, enabled: false, time_zone: null, notice_version: 'weekly-email-v1', household_id: data.profile.household.id } };
+        : { status: 200, body: { available: false, enabled: false, time_zone: null, notice_version: 'weekly-email-v2', household_id: data.profile.household.id } };
       if (reply.lost) throw new TypeError('Failed to fetch');
       return new Response(reply.text ?? JSON.stringify(reply.body), { status: reply.status });
     }

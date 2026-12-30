@@ -1,7 +1,7 @@
-import { mergeLoanEdits } from '../preview/planning.js?v=6d6ba55725';
-import { MAX_HISTORY } from '../preview/conversation.js?v=6d6ba55725';
-import { createIdleGuard } from './idle.js?v=6d6ba55725';
-import { normalizeSnapshot, normalizeBankAccounts, accountsTurnedOff, canSwitchAccounts, applyConfirmedChanges } from './data.js?v=6d6ba55725';
+import { mergeLoanEdits } from '../preview/planning.js?v=4f0402a7eb';
+import { MAX_HISTORY } from '../preview/conversation.js?v=4f0402a7eb';
+import { createIdleGuard } from './idle.js?v=4f0402a7eb';
+import { normalizeSnapshot, normalizeBankAccounts, accountsTurnedOff, canSwitchAccounts, applyConfirmedChanges } from './data.js?v=4f0402a7eb';
 
 // The answer as lines the page lays out (sentences, list headings, rows and
 // notes), when the server sends them; anything unexpected and the plain text
@@ -156,6 +156,8 @@ const weeklyResult = result => ({
   available: result.available === true, enabled: result.enabled === true,
   timeZone: typeof result.time_zone === 'string' ? result.time_zone.slice(0, 64) : '',
   noticeVersion: typeof result.notice_version === 'string' ? result.notice_version : '',
+  // The wording this person agreed to; '' if they never did.
+  agreedVersion: typeof result.agreed_version === 'string' ? result.agreed_version : '',
 });
 
 // The page people open to join. The code is the invite itself, so a reply that

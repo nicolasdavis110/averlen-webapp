@@ -253,13 +253,13 @@ test('the AI choice is read and saved separately, before any question text is se
 test('the weekly email choice is this person\'s own, and turning it on carries the wording shown', async () => {
   const data = fixture(), sent = [], household_id = data.profile.household.id;
   let reply = null;
-  data.weeklyEmail = request => { if (request) sent.push(request); return reply || { status: 200, body: { available: true, enabled: request?.enabled === true, time_zone: request?.time_zone ?? null, notice_version: 'weekly-email-v1', household_id } }; };
+  data.weeklyEmail = request => { if (request) sent.push(request); return reply || { status: 200, body: { available: true, enabled: request?.enabled === true, time_zone: request?.time_zone ?? null, notice_version: 'weekly-email-v2', agreed_version: request?.notice_version ?? null, household_id } }; };
   const { connection } = await setup(data);
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  assert.deepEqual(await connection.weeklyEmail(), { available: true, enabled: false, timeZone: '', noticeVersion: 'weekly-email-v1' });
-  assert.deepEqual(await connection.weeklyEmail('weekly-email-v1'), { available: true, enabled: true, timeZone, noticeVersion: 'weekly-email-v1' });
+  assert.deepEqual(await connection.weeklyEmail(), { available: true, enabled: false, timeZone: '', noticeVersion: 'weekly-email-v2', agreedVersion: '' });
+  assert.deepEqual(await connection.weeklyEmail('weekly-email-v2'), { available: true, enabled: true, timeZone, noticeVersion: 'weekly-email-v2', agreedVersion: 'weekly-email-v2' });
   assert.equal((await connection.weeklyEmail(null)).enabled, false);
-  assert.deepEqual(sent, [{ enabled: true, time_zone: timeZone, notice_version: 'weekly-email-v1' }, { enabled: false }]);
+  assert.deepEqual(sent, [{ enabled: true, time_zone: timeZone, notice_version: 'weekly-email-v2' }, { enabled: false }]);
   reply = { status: 200, body: { available: true, enabled: true, household_id: 'someone-else' } };
   await assert.rejects(connection.weeklyEmail(), { code: 'HOUSEHOLD_CHANGED' });
   reply = { status: 404, text: 'Cannot GET /api/weekly-email' };

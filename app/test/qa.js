@@ -122,17 +122,17 @@ if (householdMode) {
 }
 // Weekly email: ?weekly=off|on start there; fail: saving fails; lost: the reply
 // is lost after the save; paused: on, but not offered here any more; lapsed: on
-// with no plan; stale: newer wording on the server. Without it: no Settings row.
+// with no plan; older: on, agreed to version 1; stale: newer wording on the server. Without it: no Settings row.
 const weeklyMode = new URLSearchParams(location.search).get('weekly');
 if (weeklyMode) {
-  let enabled = ['on', 'paused', 'lapsed'].includes(weeklyMode), time_zone = enabled ? 'America/Los_Angeles' : null;
+  let enabled = ['on', 'older', 'paused', 'lapsed'].includes(weeklyMode), time_zone = enabled ? 'America/Los_Angeles' : null, agreed_version = enabled ? (weeklyMode === 'older' ? 'weekly-email-v1' : 'weekly-email-v2') : null;
   if (weeklyMode === 'lapsed') Object.assign(data.billing, { has_access: false, status: 'expired' });
   data.weeklyEmail = async request => {
     await new Promise(resolve => setTimeout(resolve, 500));
     if (request && weeklyMode === 'fail') return { status: 500, body: { error: 'x', code: 'WEEKLY_EMAIL_FAILED' } };
-    if (request) { enabled = request.enabled; time_zone = request.time_zone ?? time_zone; }
+    if (request) { enabled = request.enabled; time_zone = request.time_zone ?? time_zone; agreed_version = request.notice_version ?? agreed_version; }
     if (request && weeklyMode === 'lost') return { lost: true };
-    return { status: 200, body: { available: weeklyMode !== 'paused', enabled, time_zone, notice_version: weeklyMode === 'stale' ? 'weekly-email-v2' : 'weekly-email-v1', household_id: data.profile.household.id } };
+    return { status: 200, body: { available: weeklyMode !== 'paused', enabled, time_zone, agreed_version, notice_version: weeklyMode === 'stale' ? 'weekly-email-v3' : 'weekly-email-v2', household_id: data.profile.household.id } };
   };
 }
 const auth = fakeAuth(), server = fakeServer(data);
