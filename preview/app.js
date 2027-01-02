@@ -1,14 +1,14 @@
-import { keys, change, restoreData, merchantKey } from './settings.js?v=e44f433ae5';
-import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, pace, trendsComparison, wellRecorded, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=e44f433ae5';
-import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=e44f433ae5';
-import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=e44f433ae5';
-import { monthReport, reportMonth, reportCardMonth } from './report.js?v=e44f433ae5';
-import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=e44f433ae5';
-import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=e44f433ae5';
-import { WEEKLY_NOTICE_VERSION, WEEKLY_NOTICE_HTML, weekFromHash, weekName, clockName } from './weekly-email.js?v=e44f433ae5';
-import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=e44f433ae5';
+import { keys, change, restoreData, merchantKey } from './settings.js?v=75b2344bc7';
+import { bankAccountCents, debtShareRatio, categories, accounts, localDateKey, addMonths, makeDemo, forMonth, totals, categoryTotals, makeWealthHistory, deletionPolicy, monthChange, attentionStory, tooEarlyToCompare, pace, trendsComparison, wellRecorded, monthlySeries, spendingTrendLine, flowOf, activityMatches, shortDollars, localDay, chargeSummary, wealthWindow, defaultWealthRange } from './model.js?v=75b2344bc7';
+import { generate as moneyAhead, clearMerchantMatches, moneyAheadInputs, webTransactions, dayNumber, dayKey } from './money-ahead.js?v=75b2344bc7';
+import { planForecast, detectSubscriptions, subscriptionInputs, monthlyEquivalent, cycles, advance, readChoice } from './subscriptions.js?v=75b2344bc7';
+import { monthReport, reportMonth, reportCardMonth } from './report.js?v=75b2344bc7';
+import { contextFor, replyOptions, forgetConversation, IDLE_MS, MAX_TURNS } from './conversation.js?v=75b2344bc7';
+import { ASK_NOTICE_VERSION, ASK_NOTICE_HTML } from './ask-notice.js?v=75b2344bc7';
+import { WEEKLY_NOTICE_VERSION, WEEKLY_NOTICE_HTML, weekFromHash, weekName, clockName } from './weekly-email.js?v=75b2344bc7';
+import { RETIREMENT, demoRetirementPlan, currentPlanning, retirementProjection, retirementBalances, statusLabel, parseLoans, resolveLoans, loanDay, loanDate, monthsElapsed, targetPayment, addMonthsTo, demoLoans, loanResult, payoffScenario, debtPortfolio, loanKindName, parseOwnership, ownershipLens } from './planning.js?v=75b2344bc7';
 
-import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=e44f433ae5';
+import { incomeKey, newIncomePlan, planMonth, kinds, planIssue, incomeReport, incomeLabel, currentPlan, ageAt, realRate, monthLabel as incomeMonth, dueMonth, reviewReason } from './retirement-income.js?v=75b2344bc7';
 
 const paths = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -1053,12 +1053,13 @@ function home() {
   const direction = cents => cents > 0 ? 'rose' : 'fell';
   const rest = story ? change.delta - story.delta : 0;
   const prior = addMonths(state.month, -1);
-  const badge = change ? `<span class="delta-pill">${change.delta === 0 ? 'Unchanged' : money(Math.abs(change.delta)) + (change.delta > 0 ? ' more' : ' less')} vs ${periodName(prior, homeCutoff())}</span>` : '<span class="subtle">' + (data.length ? 'Not enough prior-month data' : 'No transactions this month') + '</span>';
-  const comparisonBars = change ? `<div class="period-bars">${[[state.month,sum.spending],[prior,change.before]].map(([month,cents]) => `<span>${shortMonth(month)}</span><div><i style="width:${100*cents/Math.max(change.before,sum.spending,1)}%"></i></div><strong>${money(cents)}</strong>`).join('')}</div>` : '';
+  const early = tooEarlyToCompare(state.month, today);
+  const badge = change && early ? `<span class="subtle">Too early to compare with ${longMonth(prior)}</span>` : change ? `<span class="delta-pill">${change.delta === 0 ? 'Unchanged' : money(Math.abs(change.delta)) + (change.delta > 0 ? ' more' : ' less')} vs ${periodName(prior, homeCutoff())}</span>` : '<span class="subtle">' + (data.length ? 'Not enough prior-month data' : 'No transactions this month') + '</span>';
+  const comparisonBars = change && !early ? `<div class="period-bars">${[[state.month,sum.spending],[prior,change.before]].map(([month,cents]) => `<span>${shortMonth(month)}</span><div><i style="width:${100*cents/Math.max(change.before,sum.spending,1)}%"></i></div><strong>${money(cents)}</strong>`).join('')}</div>` : '';
   const insight = story ? `<button class="attention home-attention" data-category="${esc(story.id)}" data-period="${story.current ? state.month : prior}">
     ${catIcon(story)}<span class="attention-copy"><strong>${esc(story.name)} ${direction(story.delta)} ${money(Math.abs(story.delta))}${merchant ? ' at ' + esc(merchant) : ''}</strong>
     <small>${story.offset ? `${esc(story.offset.name)} ${direction(story.offset.delta)} ${money(Math.abs(story.offset.delta))} over the same period.` :
-      Math.abs(rest) >= 100 ? `Everything else was ${money(Math.abs(rest))} ${rest > 0 ? 'higher' : 'lower'} combined.` : `${money(story.current)} vs ${money(story.previous)} last month`}</small></span><span aria-hidden="true">›</span></button>` : '';
+      !story.awaiting && Math.abs(rest) >= 100 ? `Everything else was ${money(Math.abs(rest))} ${rest > 0 ? 'higher' : 'lower'} combined.` : `${money(story.current)} vs ${money(story.previous)} last month`}</small></span><span aria-hidden="true">›</span></button>` : '';
   const allocation = categoryTotals(data);
   main.innerHTML = `${withdrawnCard()}${monthlyReportCard()}<div class="home-layout${story ? '' : ' no-attention'}${allocation.length < 5 ? ' compact-breakdown' : ''}">
     <section class="card home-overview">

@@ -1,9 +1,9 @@
 // Monthly report: what stood out in one finished month. Fixed rules only; it
 // says what Trends and Home don't, and says so plainly when nothing did.
 // Money is in cents. Every threshold lives in LIMITS so it can be tuned.
-import { categories, addMonths, forMonth, totals, categoryTotals, flowOf, trendsComparison, wellRecorded, localDateKey } from './model.js?v=e44f433ae5';
-import { generate as moneyAhead, moneyAheadInputs, webTransactions, dayNumber, normalizeMerchant, brandKey } from './money-ahead.js?v=e44f433ae5';
-import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=e44f433ae5';
+import { categories, addMonths, forMonth, totals, categoryTotals, flowOf, trendsComparison, wellRecorded, localDateKey } from './model.js?v=75b2344bc7';
+import { generate as moneyAhead, moneyAheadInputs, webTransactions, dayNumber, normalizeMerchant, brandKey } from './money-ahead.js?v=75b2344bc7';
+import { detectSubscriptions, subscriptionInputs, monthlyEquivalent } from './subscriptions.js?v=75b2344bc7';
 
 export const LIMITS = {
   findings: 4, perKind: 2,
