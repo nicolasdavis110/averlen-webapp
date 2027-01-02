@@ -1,4 +1,4 @@
-import { transactions as specs } from './demo.js?v=732cb91f29';
+import { transactions as specs } from './demo.js?v=7f72e9a0b1';
 
 // This preview is intentionally isolated from authentication, storage, and APIs.
 export const categories = [
@@ -160,19 +160,36 @@ export function monthChange(rows, month, today = new Date()) {
   if (!before) return null;
   return { before, delta: now - before, percent: (now - before) / before * 100, label: isCurrent ? 'vs this time last month' : 'vs last month' };
 }
+// Before day 5 a month-to-date comparison mostly shows which bills happened to
+// post first. Monthly pace waits for the same day before projecting.
+export function tooEarlyToCompare(month, today = new Date()) {
+  return month === localDateKey(today).slice(0, 7) && today.getDate() < 5;
+}
+// A category is down only because of timing when one charge from last month
+// makes up most of the drop and nothing near its size has posted yet.
+function awaitingCharge(id, delta, now, before) {
+  if (delta >= 0) return false;
+  const largest = list => Math.max(0, ...list.filter(row => row.category === id && flowOf(row) === 'spending').map(row => row.cents));
+  const expected = largest(before);
+  return expected > -delta / 2 && largest(now) < expected * .75;
+}
 // Rank changes in both directions using the same days as the spending headline.
 export function attentionStory(rows, month, today = new Date()) {
+  if (tooEarlyToCompare(month, today)) return null;
   const isCurrent = month === localDateKey(today).slice(0, 7), prior = previousMonth(month);
   const cutoff = isCurrent ? Math.min(today.getDate(), daysIn(prior)) : 31;
-  const previousRows = forMonth(rows, prior, cutoff);
+  const previousRows = forMonth(rows, prior, cutoff), currentRows = forMonth(rows, month, isCurrent ? today.getDate() : 31);
   if (!totals(previousRows).spending) return null;
-  const now = categoryTotals(forMonth(rows, month, isCurrent ? today.getDate() : 31)), before = categoryTotals(previousRows);
-  const ranked = categories.filter(cat => cat.id !== 'income' && cat.income !== true && !cat.excluded).map(cat => {
+  const now = categoryTotals(currentRows), before = categoryTotals(previousRows);
+  const changes = categories.filter(cat => cat.id !== 'income' && cat.income !== true && !cat.excluded).map(cat => {
     const current = now.find(row => row.id === cat.id)?.cents || 0, previous = before.find(row => row.id === cat.id)?.cents || 0;
     return { ...cat, current, previous, delta: current - previous };
   }).filter(cat => Math.max(cat.current, cat.previous) >= 4000 && Math.abs(cat.delta) >= 2500).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+  const ranked = changes.filter(cat => !isCurrent || !awaitingCharge(cat.id, cat.delta, currentRows, previousRows));
   const [best] = ranked;
-  return best ? { ...best, offset: ranked.find(c => c.delta * best.delta < 0 && Math.abs(c.delta) >= Math.abs(best.delta) / 2), comparison: isCurrent ? 'to date' : '', prior } : null;
+  // `awaiting`: the month's total is still missing a charge, so "everything
+  // else" would only describe that gap.
+  return best ? { ...best, awaiting: ranked.length < changes.length, offset: ranked.find(c => c.delta * best.delta < 0 && Math.abs(c.delta) >= Math.abs(best.delta) / 2), comparison: isCurrent ? 'to date' : '', prior } : null;
 }
 // Home pace chart: cumulative spending against the typical curve of up to 12
 // prior covered months, outlier months removed, with HomeView's capped projection.

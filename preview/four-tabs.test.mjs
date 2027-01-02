@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activityMatches, shortDollars, localDay, chargeSummary, trendsComparison, monthChange, attentionStory, totals, wealthWindow, defaultWealthRange, monthlySeries } from './model.js';
+import { activityMatches, shortDollars, localDay, chargeSummary, trendsComparison, monthChange, attentionStory, tooEarlyToCompare, totals, wealthWindow, defaultWealthRange, monthlySeries } from './model.js';
 
 const day = (date, cents, extra = {}) => ({date, cents, category:'groceries', merchant:'Market', ...extra});
 const today = new Date(2026,11,22,12);
@@ -12,11 +12,35 @@ const rows = [
   day('2026-12-23',10000),
 ];
 test('Home compares matching days, giving the biggest decrease priority over a smaller rise', () => {
-  const result = attentionStory(rows,'2026-12',today);
+  // Several ordinary purchases, not one bill that may still be on its way.
+  const split = rows.flatMap(row => row.cents === 66000 ? [1,2,3].map(() => ({...row, cents:22000})) : [row]);
+  const result = attentionStory(split,'2026-12',today);
   assert.equal(result.id,'groceries');
   assert.equal(result.delta,-56000);
   assert.equal(monthChange(rows,'2026-12',today).delta,-51500);
-  assert.equal(attentionStory([day('2026-11-02',60000),day('2026-12-02',4500,{category:'shopping'})],'2026-12',today).current,0);
+  assert.equal(attentionStory([day('2026-11-02',20000),day('2026-11-03',20000),day('2026-11-04',20000),day('2026-12-02',4500,{category:'shopping'})],'2026-12',today).current,0);
+});
+test('Home waits until day 5 to compare a month in progress', () => {
+  const list = [day('2026-12-01',20000),day('2026-12-02',20000),day('2027-01-02',90000)];
+  for (const [date, early] of [[1,true],[4,true],[5,false]]) {
+    const now = new Date(2027,0,date,12);
+    assert.equal(tooEarlyToCompare('2027-01',now),early);
+    assert.equal(attentionStory(list,'2027-01',now) === null,early);
+  }
+  assert.equal(tooEarlyToCompare('2026-12',new Date(2027,0,1,12)),false,'a finished month compares straight away');
+});
+test('Home does not call a category down while last month’s big charge is still to come', () => {
+  const now = new Date(2027,0,6,12), bigBill = (date, cents = 275000) => day(date,cents,{category:'utilities'});
+  const story = list => attentionStory(list,'2027-01',now);
+  const december = [bigBill('2026-12-01'),day('2026-12-03',6000,{category:'utilities'}),day('2026-12-02',5000)];
+  assert.equal(story([...december,day('2027-01-02',5000)]),null);
+  const next = story([...december,day('2027-01-02',12000)]);
+  assert.equal(next.id,'groceries'); assert.equal(next.awaiting,true);
+  // Posted, at a slightly different amount: a real change again.
+  const posted = story([...december,bigBill('2027-01-04',265000),day('2027-01-02',5000)]);
+  assert.equal(posted.id,'utilities'); assert.equal(posted.delta,-16000); assert.equal(posted.awaiting,false);
+  // A finished month still reports it.
+  assert.equal(attentionStory([...december,day('2027-01-02',5000)],'2027-01',new Date(2027,1,1,12)).id,'utilities');
 });
 test('Trends and Activity match to the cent with refunds, hidden transactions and a partial month', () => {
   const result = trendsComparison(rows,'2026-12',today,{previous:true,cutoff:22});
