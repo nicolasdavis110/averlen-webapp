@@ -3,7 +3,7 @@
 // step: the same history must give the same estimates on the web as on the
 // phone. Dates are whole days (days since 1970-01-01 on the calendar), which
 // is how the iPhone compares them (startOfDay on both sides).
-import { listedPatterns, guaranteedPatterns, everydayWordBrands, brandEndings } from './subscription-patterns.js?v=75b2344bc7';
+import { listedPatterns, guaranteedPatterns, everydayWordBrands, brandEndings } from './subscription-patterns.js?v=7f72e9a0b1';
 
 // MARK: merchant names (RecurringDetector.swift)
 
@@ -184,46 +184,51 @@ export function generate(inputs, today) {
       add(all, pay, overdueGraceDays(pay), window, result);
       continue;
     }
-    const explained = new Set();
-    let reportedStoppedPay = false;
-    const found = monthlySeries(all, today).filter(series => monthlyPattern(series.slice(-7)) != null && qualifies(series.slice(-7)))
-      .map((series, index) => ({ series, index }))
-      // Swift's sort isn't stable; ties here would need two series ending on one day.
-      .sort((a, b) => (b.series.at(-1)?.date ?? -Infinity) - (a.series.at(-1)?.date ?? -Infinity) || a.index - b.index)
-      .map(entry => entry.series);
-    const payWentQuiet = latest.kind === 'income' && found.length >= 2 && days(latest.date, today) > 20;
-    for (const series of found) {
-      const recentRows = series.slice(-7);
-      const missedMonth = monthlyPattern(recentRows);
-      const last = recentRows.at(-1);
-      if (missedMonth == null || !last) continue;
-      for (const row of series) explained.add(row.id);
-      if (isRefunded(last, refunds) && !twin(last, all)) continue;
-      if (last.kind === 'bill' && last.date >= recent && !isRefunded(last, refunds)) {
-        const other = twin(last, all);
-        if (other && !series.some(row => row.id === other.id)) {
-          const lastIsLater = last.date > other.date;
-          result.changes.push(duplicateChange(lastIsLater ? other : last, lastIsLater ? last : other));
+    // One employer can send two deposits per payday, such as a paycheck and a
+    // fixed amount to savings. Schedule those apart; read anything else whole.
+    const parts = latest.kind === 'income' ? splitPay(all, window, result) ?? [all] : [all];
+    for (const part of parts) {
+      const explained = new Set();
+      let reportedStoppedPay = part !== all;
+      const found = monthlySeries(part, today).filter(series => monthlyPattern(series.slice(-7)) != null && qualifies(series.slice(-7)))
+        .map((series, index) => ({ series, index }))
+        // Swift's sort isn't stable; ties here would need two series ending on one day.
+        .sort((a, b) => (b.series.at(-1)?.date ?? -Infinity) - (a.series.at(-1)?.date ?? -Infinity) || a.index - b.index)
+        .map(entry => entry.series);
+      const payWentQuiet = latest.kind === 'income' && found.length >= 2 && days(latest.date, today) > 20;
+      for (const series of found) {
+        const recentRows = series.slice(-7);
+        const missedMonth = monthlyPattern(recentRows);
+        const last = recentRows.at(-1);
+        if (missedMonth == null || !last) continue;
+        for (const row of series) explained.add(row.id);
+        if (isRefunded(last, refunds) && !twin(last, all)) continue;
+        if (last.kind === 'bill' && last.date >= recent && !isRefunded(last, refunds)) {
+          const other = twin(last, all);
+          if (other && !series.some(row => row.id === other.id)) {
+            const lastIsLater = last.date > other.date;
+            result.changes.push(duplicateChange(lastIsLater ? other : last, lastIsLater ? last : other));
+          }
         }
+        const monthly = { type: 'months', months: 1, day: anchorDay(recentRows) };
+        const grace = payWentQuiet ? -1 : missedMonth ? 38 : overdueGraceDays(monthly);
+        const stopped = add(recentRows, monthly, grace, window, result, !(last.kind === 'income' && reportedStoppedPay));
+        reportedStoppedPay = reportedStoppedPay || stopped;
       }
-      const monthly = { type: 'months', months: 1, day: anchorDay(recentRows) };
-      const grace = payWentQuiet ? -1 : missedMonth ? 38 : overdueGraceDays(monthly);
-      const stopped = add(recentRows, monthly, grace, window, result, !(last.kind === 'income' && reportedStoppedPay));
-      reportedStoppedPay = reportedStoppedPay || stopped;
-    }
-    const remaining = all.filter(row => !explained.has(row.id));
-    const sameAmount = new Map();
-    for (const row of remaining) {
-      const cents = Math.round(row.amount * 100);
-      if (!sameAmount.has(cents)) sameAmount.set(cents, []);
-      sameAmount.get(cents).push(row);
-    }
-    for (const amount of [...sameAmount.keys()].sort((a, b) => a - b)) {
-      const stream = sameAmount.get(amount).slice(-6);
-      const last = stream.at(-1);
-      const streamCycle = cadence(stream);
-      if (!last || !streamCycle || !qualifies(stream) || isRefunded(last, refunds)) continue;
-      add(stream, streamCycle, overdueGraceDays(streamCycle), window, result);
+      const remaining = part.filter(row => !explained.has(row.id));
+      const sameAmount = new Map();
+      for (const row of remaining) {
+        const cents = Math.round(row.amount * 100);
+        if (!sameAmount.has(cents)) sameAmount.set(cents, []);
+        sameAmount.get(cents).push(row);
+      }
+      for (const amount of [...sameAmount.keys()].sort((a, b) => a - b)) {
+        const stream = sameAmount.get(amount).slice(-6);
+        const last = stream.at(-1);
+        const streamCycle = cadence(stream);
+        if (!last || !streamCycle || !qualifies(stream) || isRefunded(last, refunds)) continue;
+        add(stream, streamCycle, overdueGraceDays(streamCycle), window, result);
+      }
     }
   }
   result.events.sort((a, b) => a.date - b.date || compareText(a.id, b.id));
@@ -266,6 +271,83 @@ function add(rows, cycle, grace, window, result, reportStopped = true) {
     }
   }
   return false;
+}
+
+/** Deposits grouped by size: each joins the nearest group within double. */
+function amountTracks(rows) {
+  const tracks = [];
+  for (const row of rows) {
+    let best = null, bestRatio = 2;
+    for (const track of tracks) {
+      const last = track.at(-1);
+      const ratio = Math.max(last.amount, row.amount) / Math.min(last.amount, row.amount);
+      if (ratio < bestRatio || (!best && ratio === bestRatio)) { best = track; bestRatio = ratio; }
+    }
+    if (best) best.push(row); else tracks.push([row]);
+  }
+  return tracks;
+}
+
+/**
+ * Pay from one source in clearly different sizes, when at least one size keeps
+ * a current schedule by itself. Adds what it can schedule and returns the other
+ * groups, or null (adding nothing) when size doesn't explain these deposits.
+ */
+function splitPay(rows, window, result) {
+  const tracks = amountTracks(rows);
+  if (tracks.length < 2) return null;
+  const planned = [], others = [];
+  for (const track of tracks) {
+    const tail = track.slice(-6);
+    const cycle = tail.length >= 3 ? cadence(tail) : null;
+    if (!cycle) { others.push(track); continue; }
+    const next = cycleDate(cycle, tail.at(-1).date, 1);
+    planned.push({ track, tail, cycle, live: next != null && days(next, window.today) <= overdueGraceDays(cycle) });
+  }
+  let leader = null;
+  for (const plan of planned) if (plan.live && (!leader || plan.tail.at(-1).amount > leader.tail.at(-1).amount)) leader = plan;
+  if (!leader) return null;
+  for (const plan of planned) {
+    // Pay replaced by a very different amount changed; it didn't stop.
+    const overlapped = leader.track[0].date <= plan.tail.at(-1).date;
+    add(plan.tail, plan.cycle, overdueGraceDays(plan.cycle), window, result, overlapped);
+  }
+  return others.filter(track => !addAlongside(track, leader, window, result));
+}
+
+/**
+ * A side deposit that lands within five days of each payday, too loosely to
+ * have a schedule of its own. Estimated from the main pay's dates.
+ */
+function addAlongside(rows, leader, window, result) {
+  if (rows.length < 3 || (leader.cycle.type === 'days' && leader.cycle.days < 12)) return false;
+  const paydays = leader.tail.map(row => row.date);
+  for (let occurrence = 1; occurrence <= 7; occurrence++) {
+    const due = cycleDate(leader.cycle, leader.tail.at(-1).date, occurrence);
+    if (due == null) break;
+    paydays.push(fridayBeforeIfWeekend(due));
+  }
+  const slots = [], leads = [];
+  for (const row of rows.slice(-3)) {
+    let slot = 0;
+    paydays.forEach((payday, index) => {
+      if (Math.abs(days(row.date, payday)) < Math.abs(days(row.date, paydays[slot]))) slot = index;
+    });
+    const lead = days(row.date, paydays[slot]);
+    if (Math.abs(lead) > 5 || (slots.length && slot !== slots.at(-1) + 1)) return false;
+    slots.push(slot);
+    leads.push(lead);
+  }
+  const lead = leads.sort((a, b) => a - b)[1];
+  const last = rows.at(-1);
+  const upcoming = paydays.slice(slots.at(-1) + 1).map(payday => fridayBeforeIfWeekend(payday - lead));
+  if (!upcoming.length || days(upcoming[0], window.today) > 7) return false;
+  const name = usualName(rows), ids = rows.slice(-6).reverse().map(row => row.id);
+  upcoming.forEach((date, index) => {
+    if (date < window.today || date >= window.end) return;
+    result.events.push({ id: `${last.id}|${index + 1}`, merchant: name, date, amount: last.amount, isIncome: true, isAnnual: false, transactionIDs: ids });
+  });
+  return true;
 }
 
 function monthlySeries(rows, today) {
