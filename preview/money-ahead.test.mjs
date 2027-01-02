@@ -26,6 +26,34 @@ test('pay on the 1st and 15th, moved off weekends', () => {
   const pay = ['2026-08-14', '2026-09-01', '2026-09-15', '2026-10-01', '2026-10-15', '2026-10-30'].map(d => tx(d, 'Job', 2000, 'income'));
   assert.deepEqual(dates(run(pay, '2026-11-03')), ['2026-11-13', '2026-12-01']);
 });
+// Made-up amounts in the shape of a real miss: a fixed side deposit from the same
+// employer, a few days before each payday, replaced the paycheck in the estimate.
+const paycheck = [['2026-10-15', 3100], ['2026-10-30', 3200], ['2026-11-13', 2800], ['2026-11-30', 2900], ['2026-12-15', 2800]];
+const side = [['2026-11-26', 500], ['2026-12-12', 500], ['2026-12-30', 500]];
+const deposits = (...lists) => lists.flat().sort(([a], [b]) => a < b ? -1 : 1).map(([d, a]) => tx(d, 'Job Payroll', a, 'income'));
+const seen = report => report.events.map(event => `${dayKey(event.date)} ${event.amount}`);
+test('a side deposit does not replace the paycheck, and both are estimated', () => {
+  const expected = ['2027-01-12 500', '2027-01-15 2800', '2027-01-26 500', '2027-01-29 2900'];
+  assert.deepEqual(seen(run(deposits(paycheck, side), '2027-01-01')), expected);
+  // Same answer once the late paycheck posts.
+  assert.deepEqual(seen(run(deposits(paycheck, side, [['2026-12-31', 2900]]), '2027-01-01')), expected);
+  assert.deepEqual(run(deposits(paycheck, side), '2027-01-01').changes, []);
+});
+test('a one-off bonus does not hide a paycheck', () => {
+  const pay = ['2026-10-23', '2026-11-06', '2026-11-20', '2026-12-04', '2026-12-18'].map(d => [d, 2000]);
+  assert.deepEqual(seen(run(deposits(pay, [['2026-12-11', 500]]), '2026-12-20')), ['2027-01-01 2000', '2027-01-15 2000']);
+});
+test('a side deposit that stops is not rolled forward', () => {
+  const later = [...paycheck, ['2026-12-31', 2900], ['2027-01-15', 2800], ['2027-01-29', 2900]];
+  assert.deepEqual(seen(run(deposits(later, side), '2027-02-01')), ['2027-02-15 2800', '2027-02-26 2900']);
+});
+test('pay that more than doubles is not reported as stopped', () => {
+  const before = ['2026-08-07', '2026-08-21', '2026-09-04', '2026-09-18'].map(d => [d, 1000]);
+  const after = ['2026-10-02', '2026-10-16', '2026-10-30'].map(d => [d, 2600]);
+  const report = run(deposits(before, after), '2026-11-06');
+  assert.deepEqual(seen(report), ['2026-11-13 2600', '2026-11-27 2600']);
+  assert.equal(report.changes.some(change => change.reason === 'stopped'), false);
+});
 test('a price change is reported with the old price', () => {
   const change = run([tx('2026-09-01', 'Netflix', 20), tx('2026-10-01', 'Netflix', 20), tx('2026-11-01', 'Netflix', 25)]).changes[0];
   assert.equal(change.reason, 'amount');
